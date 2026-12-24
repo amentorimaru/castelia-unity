@@ -1,0 +1,3 @@
+[submodule "external/castelia-geometry"]
+	path = external/castelia-geometry
+	url = https://github.com/amentorimaru/castelia-geometry.git

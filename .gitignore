@@ -1,0 +1,13 @@
+/build/
+/.vs/
+UnityProject/[Ll]ibrary/
+UnityProject/[Tt]emp/
+UnityProject/[Ll]ogs/
+UnityProject/[Oo]bj/
+UnityProject/[Uu]serSettings/
+UnityProject/[Bb]uild*/
+UnityProject/.vs/
+UnityProject/*.csproj
+UnityProject/*.sln*
+UnityProject/Assets/Plugins/x86_64/CasteliaUnity.dll
+UnityProject/Assets/Plugins/x86_64/CasteliaUnity.dll.meta
