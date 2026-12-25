@@ -8,12 +8,25 @@ using UnityEngine.Rendering.Universal;
 namespace Castelia
 {
     /// <summary>Same order as DISPLAY_* in surface.hlsl.</summary>
-    public enum CasteliaDisplay { Shaded, Wireframe, ShadedWireframe, Subdivision, Normal, PatchId, Influence }
+    public enum CasteliaDisplay { Shaded, Wireframe, ShadedWireframe, Subdivision, Normal, PatchId, Influence, Zebra }
+
+    /// <summary>
+    /// Where the normal of a pixel comes from. Shape, subdivision and depth are the same with both. Affects the shading,
+    /// Normal and Zebra; the other displays do not evaluate anything per pixel.
+    /// </summary>
+    public enum CasteliaNormals
+    {
+        /// <summary>Of the vertices, from the partial derivatives there, interpolated over the triangle.</summary>
+        Interpolated,
+        /// <summary>From the partial derivatives of the Bezier piece at the interpolated parameters of the pixel.</summary>
+        PerPixel
+    }
 
     /// <summary>What to show. Shared by the Scene view and the Game view.</summary>
     public static class CasteliaRendering
     {
         public static CasteliaDisplay Display { get; set; }
+        public static CasteliaNormals Normals { get; set; }
         public static bool ShowControlNets { get; set; }
         /// <summary>Adds the wireframe to any filled display.</summary>
         public static bool ShowWireframe { get; set; }
@@ -38,7 +51,8 @@ namespace Castelia
             world = world,
             color = linear ? shape.Color.linear : shape.Color,
             wireColor = WireColor,
-            overlay = ShowWireframe ? 1 : 0
+            overlay = ShowWireframe ? 1 : 0,
+            normals = (int)Normals
         };
 
         /// <summary>The shapes that a camera shows, with their matrices. Surfaces and control nets both use this list.</summary>
@@ -127,6 +141,7 @@ namespace Castelia
                 public readonly List<(Mesh mesh, Matrix4x4 world)> nets = new List<(Mesh, Matrix4x4)>();
             }
 
+            static readonly ProfilingSampler surfaces = new ProfilingSampler("Castelia surfaces");
             readonly Plane[] frustum = new Plane[6];
             readonly List<(CasteliaShape shape, Matrix4x4 world)> visible = new List<(CasteliaShape, Matrix4x4)>();
             Material netMaterial;
@@ -181,7 +196,7 @@ namespace Castelia
                         builder.AllowPassCulling(false);
                         builder.SetRenderFunc(static (EventData d, UnsafeGraphContext c) => c.cmd.IssuePluginEventAndData(d.callback, d.id, d.token));
                     }
-                    using (var builder = graph.AddRasterRenderPass<EventData>("Castelia surfaces", out var data))
+                    using (var builder = graph.AddRasterRenderPass<EventData>("Castelia surfaces", out var data, surfaces))
                     {
                         (data.callback, data.id) = CasteliaNative.Draw;
                         data.token = token;

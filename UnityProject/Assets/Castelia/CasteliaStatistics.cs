@@ -51,6 +51,7 @@ namespace Castelia
         public int Request { get; internal set; }
         public int Frame { get; internal set; }
         public CasteliaDisplay Display { get; internal set; }
+        public CasteliaNormals Normals { get; internal set; }
         public bool Wireframe { get; internal set; }
         public CasteliaLod Lod { get; internal set; }
         public int Width { get; internal set; }
@@ -116,6 +117,7 @@ namespace Castelia
             Field("request", Request.ToString());
             Field("frame", Frame.ToString());
             Field("display", Text(Display.ToString()));
+            Field("normals", Text(Normals.ToString()));
             Field("wireframe", Wireframe ? "true" : "false");
             Field("width", Width.ToString());
             Field("height", Height.ToString());
@@ -222,7 +224,7 @@ namespace Castelia
             var next = new CasteliaMeasurement
             {
                 Shape = shape, ShapeName = shape.name, CameraName = camera.name, Request = ++lastId, Frame = Time.frameCount,
-                Display = CasteliaRendering.Display, Wireframe = CasteliaRendering.ShowWireframe, Lod = view.lod,
+                Display = CasteliaRendering.Display, Normals = CasteliaRendering.Normals, Wireframe = CasteliaRendering.ShowWireframe, Lod = view.lod,
                 Width = (int)view.width, Height = (int)view.height, NearPlane = view.nearPlane,
                 World = shape.transform.localToWorldMatrix, View = view.view, Projection = view.projection
             };

@@ -13,7 +13,7 @@ namespace {
 constexpr UINT side = 512;
 constexpr auto format = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr auto depthFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-enum Display { shaded, wire, shadedWire, subdivision, normals, pieces };
+enum Display { shaded, wire, shadedWire, subdivision, normals, pieces, influenceOf, zebra };
 using Image = std::vector<uint32_t>;
 
 int failures = 0;
@@ -105,6 +105,7 @@ struct Drawn {
     Matrix world = place(0, 0, 0);
     int display = shaded;
     std::array<float, 3> color{0.05f, 0.3f, 0.85f};
+    int perPixel = 0;  // Item::normals
 };
 
 struct Target {
@@ -236,7 +237,7 @@ struct Gpu {
             Frame f;
             f.view = view;
             for (const auto& d : draws) {
-                Item item{0, d.display, d.world, {d.color[0], d.color[1], d.color[2], 1}, {1, 1, 1, 1}};
+                Item item{0, d.display, d.world, {d.color[0], d.color[1], d.color[2], 1}, {1, 1, 1, 1}, 0, d.perPixel};
                 f.draws.push_back({item, d.shape->content});
             }
             frames.push_back(std::move(f));

@@ -36,7 +36,7 @@ namespace Castelia
             public int display;
             public Matrix4x4 world;
             public Vector4 color, wireColor;
-            public int overlay;
+            public int overlay, normals;
         }
 
         [StructLayout(LayoutKind.Sequential)]

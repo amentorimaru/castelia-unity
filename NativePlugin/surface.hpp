@@ -56,6 +56,7 @@ struct Item {
     float color[4];
     float wireColor[4];
     int overlay = 0;  // 1: wireframe on top of any filled display
+    int normals = 0;  // 0: of the vertices, interpolated, 1: evaluated in every pixel
 };
 // What the GPU decided for one shape in one view.
 struct Measurement {
@@ -142,7 +143,14 @@ public:
     // Moves a buffer owned by the host into the given state on the list being recorded.
     using RequestState = std::function<void(ID3D12Resource*, D3D12_RESOURCE_STATES)>;
 
-    void init(ID3D12Device* device);
+    // Pixel shaders for interpolated normals, normals per pixel, and the same for rational pieces. Tests exchange them to
+    // read what reaches the shading.
+    struct PixelStage {
+        std::array<D3D12_SHADER_BYTECODE, 3> shaders;
+        UINT targets = 1;  // all of the view's color format
+    };
+
+    void init(ID3D12Device* device, const PixelStage* pixels = nullptr);
     // completed / next: values of the fence signalled when submitted frames finish.
     void prepare(ID3D12GraphicsCommandList* list, Frame& frame, uint64_t completed, uint64_t next, const RequestState& request);
     void draw(ID3D12GraphicsCommandList* list, Frame& frame, uint64_t next);
@@ -156,17 +164,18 @@ public:
     static const cd::SurfaceBatchBuffers& batch_buffers(const Frame::Draw& draw);
 
 private:
-    ID3D12PipelineState* pipeline(const View& view, bool rational, bool wire);
+    ID3D12PipelineState* pipeline(const View& view, bool rational, bool wire, bool perPixel);
     ComPtr<ID3D12Resource> buffer(uint64_t bytes, D3D12_HEAP_TYPE heap, bool uav = false) { return create_buffer(device.Get(), bytes, heap, uav); }
     Slot& acquire(Structure& structure, uint64_t completed);
     void collect(uint64_t completed);
 
     ComPtr<ID3D12Device> device;
+    PixelStage pixels;
     Meter meter;
     std::unique_ptr<cd::SurfaceGenerator> generator;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12CommandSignature> signature;
     ComPtr<ID3D12Resource> gridIndices;
-    std::map<std::array<int, 6>, ComPtr<ID3D12PipelineState>> pipelines;
+    std::map<std::array<int, 7>, ComPtr<ID3D12PipelineState>> pipelines;
     std::vector<std::shared_ptr<Structure>> structures;
 };

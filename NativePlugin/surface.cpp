@@ -8,6 +8,8 @@
 #include "surface_vs.h"
 #include "surface_rational_vs.h"
 #include "surface_ps.h"
+#include "surface_pixel_ps.h"
+#include "surface_rational_pixel_ps.h"
 
 void check(HRESULT hr) {
     if (FAILED(hr)) throw std::runtime_error("D3D12 HRESULT " + std::to_string(hr));
@@ -20,6 +22,7 @@ using castelia::PatchEdge;
 constexpr auto common = D3D12_RESOURCE_STATE_COMMON;
 constexpr auto uav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 constexpr auto shader = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+constexpr auto allShaders = shader | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 constexpr uint64_t constantBytes = 256;
 constexpr uint64_t idleFences = 120;  // release a slot after about this many unused frames
 
@@ -373,8 +376,10 @@ ComPtr<ID3D12Resource> create_buffer(ID3D12Device* device, uint64_t bytes, D3D12
     return resource;
 }
 
-void Renderer::init(ID3D12Device* d) {
+void Renderer::init(ID3D12Device* d, const PixelStage* stage) {
     device = d;
+    pixels = stage ? *stage : PixelStage{{{{surface_ps, sizeof surface_ps}, {surface_pixel_ps, sizeof surface_pixel_ps},
+                                          {surface_rational_pixel_ps, sizeof surface_rational_pixel_ps}}}};
     std::string reason;
     generator = cd::SurfaceGenerator::create(d, reason);
     if (!generator) fail(reason);
@@ -390,22 +395,22 @@ void Renderer::init(ID3D12Device* d) {
     upload(gridIndices.Get(), 0, grid.data(), grid.size() * sizeof grid[0]);
 }
 
-ID3D12PipelineState* Renderer::pipeline(const View& view, bool rational, bool wire) {
-    auto& pso = pipelines[{view.colorFormat, view.depthFormat, view.samples, view.reversedZ, rational, wire}];
+ID3D12PipelineState* Renderer::pipeline(const View& view, bool rational, bool wire, bool perPixel) {
+    auto& pso = pipelines[{view.colorFormat, view.depthFormat, view.samples, view.reversedZ, rational, wire, perPixel}];
     if (pso) return pso.Get();
     D3D12_GRAPHICS_PIPELINE_STATE_DESC d{};
     d.pRootSignature = root.Get();
     if (rational) d.VS = {surface_rational_vs, sizeof surface_rational_vs};
     else d.VS = {surface_vs, sizeof surface_vs};
-    d.PS = {surface_ps, sizeof surface_ps};
+    d.PS = pixels.shaders[!perPixel ? 0 : rational ? 2 : 1];
     d.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
     d.SampleMask = UINT_MAX;
     d.RasterizerState.FillMode = wire ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
     d.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
     d.RasterizerState.DepthClipEnable = TRUE;
     d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    d.NumRenderTargets = 1;
-    d.RTVFormats[0] = DXGI_FORMAT(view.colorFormat);
+    d.NumRenderTargets = pixels.targets;
+    std::fill_n(d.RTVFormats, pixels.targets, DXGI_FORMAT(view.colorFormat));
     d.DSVFormat = DXGI_FORMAT(view.depthFormat);
     d.DepthStencilState.DepthEnable = view.depthFormat != 0;
     d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
@@ -493,7 +498,7 @@ void Renderer::prepare(ID3D12GraphicsCommandList* list, Frame& frame, uint64_t c
             if (options.points_dirty) {
                 request(d.content.gpuPoints.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
                 list->CopyBufferRegion(b.control_points.resource, 0, d.content.gpuPoints.Get(), 0, b.control_points.size);
-                const auto readable = barrier(b.control_points, D3D12_RESOURCE_STATE_COPY_DEST, shader);
+                const auto readable = barrier(b.control_points, D3D12_RESOURCE_STATE_COPY_DEST, allShaders);  // LOD, vertices and pixels
                 list->ResourceBarrier(1, &readable);
             }
         } else if (options.points_dirty) {
@@ -541,13 +546,16 @@ void Renderer::draw(ID3D12GraphicsCommandList* list, Frame& frame, uint64_t next
         list->SetGraphicsRootShaderResourceView(2, b.control_points.address());
         list->SetGraphicsRootShaderResourceView(3, b.topology.address());
         list->SetGraphicsRootShaderResourceView(4, b.class_lists.address());
-        enum { wireOnly = 1, solidAndWire = 2, influence = 6 };
+        enum { shaded = 0, wireOnly = 1, solidAndWire = 2, normal = 4, influence = 6, zebra = 7 };
         const bool colored = d.item.display == influence && d.content.influence;
         list->SetGraphicsRootShaderResourceView(5, colored ? d.slot->influence->GetGPUVirtualAddress() : b.control_points.address());
         list->SetGraphicsRoot32BitConstant(0, colored, 3);
+        const int display = d.item.display;
+        // The evaluation in every pixel is only worth its cost where the normal decides the color.
+        const bool perPixel = d.item.normals == 1 && (display == shaded || display == solidAndWire || display == normal || display == zebra);
         for (UINT wire : {0u, 1u}) {
             if (wire ? !d.item.overlay && d.item.display != wireOnly && d.item.display != solidAndWire : d.item.display == wireOnly) continue;
-            list->SetPipelineState(pipeline(frame.view, rational, wire != 0));
+            list->SetPipelineState(pipeline(frame.view, rational, wire != 0, perPixel && !wire));
             list->SetGraphicsRoot32BitConstant(0, wire, 2);
             list->ExecuteIndirect(signature.Get(), cd::surface_args_class_count, b.indirect_args.resource,
                                   cd::surface_args_classes_offset, nullptr, 0);

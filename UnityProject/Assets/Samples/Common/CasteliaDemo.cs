@@ -13,21 +13,21 @@ namespace Castelia.Samples
         static readonly string[] pages = { "つくる", "技術を見る" };
         static readonly string[] counts = { "1", "2", "4", "8", "16", "32", "64" };
         static readonly CasteliaDisplay[] displays =
-            { CasteliaDisplay.Shaded, CasteliaDisplay.Subdivision, CasteliaDisplay.PatchId, CasteliaDisplay.Normal, CasteliaDisplay.Wireframe };
+            { CasteliaDisplay.Shaded, CasteliaDisplay.Subdivision, CasteliaDisplay.PatchId, CasteliaDisplay.Normal, CasteliaDisplay.Zebra, CasteliaDisplay.Wireframe };
 
         [SerializeField] CasteliaSample[] samples;
         [SerializeField] Transform occluder;
         readonly CasteliaPointEditor editor = new CasteliaPointEditor();
         Camera view;
         int current, page;
-        bool showPoints = true, showInfluence, showOccluder, measure = true, showPieces;
+        bool showPoints = true, showInfluence, showOccluder, measure = true, showDetails, showPieces;
         float yaw = InitialYaw, pitch = InitialPitch, distance = 5, targetDistance = 5;
         float? fixedView, appliedView;  // z of a comparison view: chosen, and seen by the camera
         int orbit;         // IMGUI control that turns the camera, or 0
         int fixedU = 8, fixedV = 8;
         Vector2 scroll;
         CasteliaDisplay display = CasteliaDisplay.Shaded;
-        (CasteliaDisplay display, bool nets, bool wire, CasteliaLod lod) editorSettings;
+        (CasteliaDisplay display, CasteliaNormals normals, bool nets, bool wire, CasteliaLod lod) editorSettings;
         CasteliaMeasurement measured;  // the same for the layout and the drawing of one frame
         GUIStyle text, heading, background;
 
@@ -46,10 +46,11 @@ namespace Castelia.Samples
         void OnEnable()
         {
             view = GetComponent<Camera>();
-            editorSettings = (CasteliaRendering.Display, CasteliaRendering.ShowControlNets, CasteliaRendering.ShowWireframe, CasteliaRendering.Lod);
+            editorSettings = (CasteliaRendering.Display, CasteliaRendering.Normals, CasteliaRendering.ShowControlNets, CasteliaRendering.ShowWireframe, CasteliaRendering.Lod);
             // The other samples stand next to this one in the scene and would show up beside it.
             CasteliaRendering.Filter = (shape, camera) => camera != view || shape == Sample.Shape;
             CasteliaRendering.ShowControlNets = true;
+            CasteliaRendering.Normals = CasteliaNormals.Interpolated;  // the comparison starts with the usual method
             distance = targetDistance = Fit();
         }
 
@@ -58,7 +59,7 @@ namespace Castelia.Samples
         {
             editor.Dispose();
             CasteliaRendering.Filter = null;
-            (CasteliaRendering.Display, CasteliaRendering.ShowControlNets, CasteliaRendering.ShowWireframe, CasteliaRendering.Lod) = editorSettings;
+            (CasteliaRendering.Display, CasteliaRendering.Normals, CasteliaRendering.ShowControlNets, CasteliaRendering.ShowWireframe, CasteliaRendering.Lod) = editorSettings;
             CasteliaStatistics.SetTarget(null, null);
         }
 
@@ -185,7 +186,10 @@ namespace Castelia.Samples
             if (Sample.Shape.Error != null) GUILayout.Label("描画できません: " + Sample.Shape.Error, text);
             if (page == 0) Make();
             else Inspect();
+        }
 
+        void CameraControls()
+        {
             GUILayout.Space(8);
             GUILayout.Label("カメラ：背景をドラッグで回転、ホイールで距離", heading);
             GUILayout.BeginHorizontal();
@@ -221,6 +225,9 @@ namespace Castelia.Samples
             GUI.enabled = true;
             if (Shown == CasteliaDisplay.Influence) CasteliaLegend.Draw(Shown);
             Overlays();
+            Wireframe();
+            Occluder();
+            CameraControls();
         }
 
         void Playback()
@@ -241,18 +248,25 @@ namespace Castelia.Samples
             showPoints = GUILayout.Toggle(showPoints, "制御点（青い丸。線画の頂点とは別のもの）");
             CasteliaRendering.ShowControlNets = GUILayout.Toggle(CasteliaRendering.ShowControlNets, "制御網（点を結ぶ橙の線）");
             GUI.enabled = true;
-            CasteliaRendering.ShowWireframe = GUILayout.Toggle(CasteliaRendering.ShowWireframe, "線画（描画に使う分割）");
-            showOccluder = GUILayout.Toggle(showOccluder, "通常の立方体を通して前後関係を見る");
         }
+
+        static void Wireframe() => CasteliaRendering.ShowWireframe = GUILayout.Toggle(CasteliaRendering.ShowWireframe, "線画（描画に使う分割）");
+        void Occluder() => showOccluder = GUILayout.Toggle(showOccluder, "通常の立方体を通して前後関係を見る");
 
         void Inspect()
         {
-            Summary();
-            Playback();
+            GUILayout.Label("法線の求め方（形と分割は変わりません）", heading);
+            CasteliaRendering.Normals = (CasteliaNormals)GUILayout.SelectionGrid((int)CasteliaRendering.Normals, CasteliaLegend.NormalsNames, 1);
             GUILayout.Label("表示（Scene View と Game View の両方）", heading);
             Displays();
+            if (!CasteliaLegend.ShowsNormals(Shown)) GUILayout.Label("この表示は法線の求め方では変わりません。", text);
             CasteliaLegend.Draw(Shown);
+            Playback();
+            Wireframe();
+            Summary();
+            CameraControls();
             Overlays();
+            Occluder();
 
             GUILayout.Space(8);
             Subdivision();
@@ -309,7 +323,7 @@ namespace Castelia.Samples
                 GUILayout.Label($"画面上の誤差: {lod.Pixels:0.00} px");
                 float pixels = Exponential(lod.Pixels, 0.1f, 16);
                 if (pixels != lod.Pixels) lod.Pixels = pixels;
-                bool normal = GUILayout.Toggle(lod.UsesNormal, $"法線の角度差: {lod.NormalDegrees:0.0}°");
+                bool normal = GUILayout.Toggle(lod.UsesNormal, $"法線の角度差（分割の判定用）: {lod.NormalDegrees:0.0}°");
                 if (lod.UsesNormal)
                 {
                     float degrees = Exponential(lod.NormalDegrees, 0.5f, 60);
@@ -357,7 +371,8 @@ namespace Castelia.Samples
             var m = measured;
             if (!measure || m == null) return;
             GUILayout.Space(8);
-            GUILayout.Label("計測の詳細", heading);
+            showDetails = GUILayout.Toggle(showDetails, "計測の詳細");
+            if (!showDetails) return;
             var points = Sample.Shape.EditablePoints;
             GUILayout.Label($"対象 Bézier {m.Patches} 片（分解後）、元の制御点 {(points != null ? points.Length + " 個" : "GPU 上のみ")}\n" +
                             $"{m.Lod}、描画 {m.Width} × {m.Height}、フレーム {m.Frame}", text);
@@ -365,9 +380,9 @@ namespace Castelia.Samples
             GUILayout.Label("三角形はクリップと遮蔽の前の数で、線画を重ねても増えません。処理時間の比ではありません。", text);
             GUILayout.Label($"隣の片に合わせて増えた片: U {m.RaisedU}、V {m.RaisedV}\n" +
                             $"近面 {m.Near}、上限でも未達 {m.Capped}、評価失敗 {m.RationalFailed}", text);
+            if (GUILayout.Button("計測値と条件をコピー（JSON）")) GUIUtility.systemCopyBuffer = m.ToJson();
             showPieces = GUILayout.Toggle(showPieces, m.Patches > m.Pieces.Count ? $"片ごとの値（先頭 {m.Pieces.Count} 片）" : "片ごとの値");
             if (showPieces) Pieces(m);
-            if (GUILayout.Button("計測値と条件をコピー（JSON）")) GUIUtility.systemCopyBuffer = m.ToJson();
         }
 
         void Pieces(CasteliaMeasurement m)

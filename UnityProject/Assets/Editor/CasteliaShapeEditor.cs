@@ -58,6 +58,7 @@ namespace Castelia
             EditorGUILayout.Space();
             EditorGUI.BeginChangeCheck();
             CasteliaRendering.Display = (CasteliaDisplay)EditorGUILayout.Popup("Display (all views)", (int)CasteliaRendering.Display, CasteliaLegend.DisplayNames);
+            CasteliaRendering.Normals = (CasteliaNormals)EditorGUILayout.Popup("Normals (all views)", (int)CasteliaRendering.Normals, CasteliaLegend.NormalsNames);
             CasteliaRendering.ShowControlNets = EditorGUILayout.Toggle("Control nets (all views)", CasteliaRendering.ShowControlNets);
             CasteliaRendering.ShowWireframe = EditorGUILayout.Toggle("Wireframe (all views)", CasteliaRendering.ShowWireframe);
             if (EditorGUI.EndChangeCheck()) Refresh();

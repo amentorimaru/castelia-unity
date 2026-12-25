@@ -12,7 +12,12 @@ namespace Castelia
             new Color(0.95f, 0.80f, 0.15f), new Color(0.85f, 0.15f, 0.10f)
         };
 
-        public static readonly string[] DisplayNames = { "通常", "線画", "塗り＋線画", "分割数", "法線", "パッチ ID", "影響範囲" };
+        public static readonly string[] DisplayNames = { "通常", "線画", "塗り＋線画", "分割数", "法線（色）", "パッチ ID", "影響範囲", "ゼブラ" };
+        public static readonly string[] NormalsNames = { "頂点で計算して補間", "ピクセルごとに曲面から計算" };
+
+        /// <summary>Whether a display shows normals at all, and thereby the choice of CasteliaNormals.</summary>
+        public static bool ShowsNormals(CasteliaDisplay display) =>
+            display is CasteliaDisplay.Shaded or CasteliaDisplay.ShadedWireframe or CasteliaDisplay.Normal or CasteliaDisplay.Zebra;
 
         /// <summary>Color for 2^level cells per piece, level 0 to 12.</summary>
         public static Color Ramp(int level)
@@ -54,7 +59,10 @@ namespace Castelia
                     }
                     break;
                 case CasteliaDisplay.Normal:
-                    GUILayout.Label("RGB = ワールド法線の XYZ（-1〜1 を 0〜1 に変換）");
+                    GUILayout.Label("RGB = ワールド法線の XYZ（-1〜1 を 0〜1 に変換）\n黒 = 法線なし、マゼンタ = ピクセルで計算できず補間で代用");
+                    break;
+                case CasteliaDisplay.Zebra:
+                    GUILayout.Label("縞 = 空間に固定した明暗の帯の映り込み\n流れを見比べる表示で、合否の判定ではありません");
                     break;
                 case CasteliaDisplay.PatchId:
                     GUILayout.Label("色 = 形状内の Bézier 片の番号（NURBS は分解後）");
