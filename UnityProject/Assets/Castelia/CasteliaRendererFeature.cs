@@ -26,7 +26,9 @@ namespace Castelia
     public static class CasteliaRendering
     {
         public static CasteliaDisplay Display { get; set; }
-        public static CasteliaNormals Normals { get; set; }
+        /// <summary>What every view and the demo start with. Interpolated stays available for comparison.</summary>
+        public const CasteliaNormals DefaultNormals = CasteliaNormals.PerPixel;
+        public static CasteliaNormals Normals { get; set; } = DefaultNormals;
         public static bool ShowControlNets { get; set; }
         /// <summary>Adds the wireframe to any filled display.</summary>
         public static bool ShowWireframe { get; set; }

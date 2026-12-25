@@ -13,7 +13,7 @@ namespace Castelia
         };
 
         public static readonly string[] DisplayNames = { "通常", "線画", "塗り＋線画", "分割数", "法線（色）", "パッチ ID", "影響範囲", "ゼブラ" };
-        public static readonly string[] NormalsNames = { "頂点で計算して補間", "ピクセルごとに曲面から計算" };
+        public static readonly string[] NormalsNames = { "頂点で計算して補間（比較用）", "ピクセルごとに曲面から計算（既定）" };
 
         /// <summary>Whether a display shows normals at all, and thereby the choice of CasteliaNormals.</summary>
         public static bool ShowsNormals(CasteliaDisplay display) =>

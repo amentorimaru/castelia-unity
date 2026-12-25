@@ -50,7 +50,7 @@ namespace Castelia.Samples
             // The other samples stand next to this one in the scene and would show up beside it.
             CasteliaRendering.Filter = (shape, camera) => camera != view || shape == Sample.Shape;
             CasteliaRendering.ShowControlNets = true;
-            CasteliaRendering.Normals = CasteliaNormals.Interpolated;  // the comparison starts with the usual method
+            CasteliaRendering.Normals = CasteliaRendering.DefaultNormals;
             distance = targetDistance = Fit();
         }
 
