@@ -777,7 +777,7 @@ void run(Gpu& gpu) {
             const Shape s = sphere(q);
             const Grid g(gpu, scene, s);
             double worst = 0, tilt = 0, middle = 0;
-            int undefined = 0, invalid = 0;
+            int undefined = 0, invalid = 0, poles = 0, regular = 0, missing = 0, inward = 0;
             for (int p = 0; p < 8; ++p)
                 for (int i = 0; i <= 64; ++i)
                     for (int j = 0; j <= 64; ++j) {
@@ -786,7 +786,13 @@ void run(Gpu& gpu) {
                         invalid += !std::isfinite(r + n[0] + n[1] + n[2]);
                         worst = std::max(worst, std::abs(r / double(0.8f) - 1));
                         if (i == 32 && j == 32) middle = std::max(middle, r / double(0.8f));
-                        if (p % 2 ? j == 64 : j == 0) { undefined += x[3] != 0; continue; }
+                        // One edge of every piece is a pole. Only there a normal may be undefined.
+                        if (p % 2 ? j == 64 : j == 0) { ++poles; undefined += x[3] != 0; continue; }
+                        ++regular;
+                        // Checked apart from the angle: a zero normal has the angle atan2(0, 0) = 0.
+                        const double length = std::sqrt(double(n[0]) * n[0] + double(n[1]) * n[1] + double(n[2]) * n[2]);
+                        missing += x[3] != 0 || !(std::abs(length - 1) < 1e-5);
+                        inward += !(double(x[0]) * n[0] + double(x[1]) * n[1] + double(x[2]) * n[2] > 0);
                         const double c[3] = {double(x[1]) * n[2] - double(x[2]) * n[1], double(x[2]) * n[0] - double(x[0]) * n[2], double(x[0]) * n[1] - double(x[1]) * n[0]};
                         tilt = std::max(tilt, std::atan2(std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]), double(x[0]) * n[0] + double(x[1]) * n[1] + double(x[2]) * n[2]) * 57.29577951308232);
                     }
@@ -796,6 +802,7 @@ void run(Gpu& gpu) {
                     different += std::memcmp(&g.position(e.patchA, e.edgeA == 1 ? 64 : k, e.edgeA == 1 ? k : 64), &g.position(e.patchB, e.edgeB == 0 ? 0 : k, e.edgeB == 0 ? k : 0), 12) != 0;
             std::printf("      q=%.4f: largest radius error %.3g, normal %.4f degrees off the radius, middle %.6f, %d pole vertices without normal\n", q, worst, tilt, middle, undefined);
             expect(invalid == 0 && different == 0 && s.seams.size() == 12, "Sphere q = " + std::to_string(q) + ": finite, both sides of 12 seams equal");
+            expect(poles == 520 && regular == 33280 && missing == 0 && inward == 0, "Sphere q = " + std::to_string(q) + ": " + std::to_string(regular) + " vertices beside " + std::to_string(poles) + " at the poles have a defined outward unit normal");
             if (q == circle) expect(worst <= 1e-5 && tilt <= 0.1, "Sphere on the GPU: radius within 1e-5, outward normals within 0.1 degrees");
             if (q == 1) expect(std::abs(middle - std::sqrt(153 / 128.)) < 1e-5, "Equal weights: pieces bulge to 1.0933");
             // Adaptive subdivision from many sides, and pictures without a gap.

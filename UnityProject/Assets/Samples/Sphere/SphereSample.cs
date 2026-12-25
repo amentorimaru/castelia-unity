@@ -21,6 +21,7 @@ namespace Castelia.Samples
             ? "Weights turn a cube of control points into a sphere."
             : "立方体に並ぶ点から、重みで球を作ります。";
         public override bool Undoable => true;
+        internal override bool FixedPoints => true;
         // All eight points of a pole share one place, but not their weights: they stay separate in the data.
         internal override bool Marked(int i) => i % Rows is > 0 and < Rows - 1 || i < Rows;
         internal override float MarkerRadius => 5;

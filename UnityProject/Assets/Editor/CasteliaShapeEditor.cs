@@ -168,8 +168,8 @@ namespace Castelia
             if (EditorGUI.EndChangeCheck()) Edit("Change NURBS weight", () => weights[Selected] = value);
         }
 
-        /// <summary>Drag handles for all points. Dragging selects the point.</summary>
-        protected void PointHandles(Vector3[] points, Func<int, string> label)
+        /// <summary>Drag handles for all points. Dragging selects the point, and moves it if movable.</summary>
+        protected void PointHandles(Vector3[] points, Func<int, string> label, bool movable = true)
         {
             var t = ((CasteliaShape)target).transform;
             for (int i = 0; i < points.Length; ++i)
@@ -192,7 +192,7 @@ namespace Castelia
                     Selected = i;
                     Repaint();
                 }
-                if (!EditorGUI.EndChangeCheck()) continue;
+                if (!EditorGUI.EndChangeCheck() || !movable) continue;
                 int index = i;
                 Edit("Move Castelia control point", () => points[index] = t.InverseTransformPoint(moved));
             }

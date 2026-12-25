@@ -1,3 +1,4 @@
+using Castelia.Samples;
 using UnityEditor;
 using UnityEngine;
 
@@ -7,6 +8,9 @@ namespace Castelia
     [CustomEditor(typeof(CasteliaPatchNet))]
     public sealed class CasteliaPatchNetEditor : CasteliaShapeEditor
     {
+        // Asked each time: the sample may be added or removed while the shape is selected.
+        bool FixedPoints => ((CasteliaPatchNet)target).TryGetComponent<CasteliaSample>(out var sample) && sample.FixedPoints;
+
         public override void OnInspectorGUI()
         {
             var net = (CasteliaPatchNet)target;
@@ -25,8 +29,13 @@ namespace Castelia
                 EditorGUI.BeginChangeCheck();
                 Selected = EditorGUILayout.IntSlider("Shared point", Selected, 0, net.Points.Length - 1);
                 if (EditorGUI.EndChangeCheck()) SceneView.RepaintAll();
-                PositionField(net.Points);
-                if (net.Rational) WeightField(net.Weights);
+                bool locked = FixedPoints;
+                using (new EditorGUI.DisabledScope(locked))
+                {
+                    PositionField(net.Points);
+                    if (net.Rational) WeightField(net.Weights);
+                }
+                if (locked) EditorGUILayout.HelpBox("このサンプルの制御点と重みは連動しているため、1 点ずつは変更できません。重みは Play 中の Game View で変えられます。", MessageType.Info);
                 if (net.Rational && GUILayout.Button("Reset weights")) Edit("Reset NURBS weights", net.ResetWeights);
                 if (GUILayout.Button("Reset control points")) Edit("Reset Castelia patches", net.ResetPoints);
             }
@@ -43,7 +52,7 @@ namespace Castelia
                 if (lines && Event.current.type == EventType.Repaint)
                     using (new Handles.DrawingScope(net.transform.localToWorldMatrix))
                         Handles.DrawLines(lines.vertices, lines.GetIndices(0));
-                PointHandles(net.Points, i => net.Rational ? $"{i}  w = {net.Weights[i]:0.##}" : i.ToString());
+                PointHandles(net.Points, i => net.Rational ? $"{i}  w = {net.Weights[i]:0.##}" : i.ToString(), !FixedPoints);
             }
         }
     }

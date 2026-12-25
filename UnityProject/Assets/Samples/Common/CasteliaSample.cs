@@ -49,6 +49,10 @@ namespace Castelia.Samples
         public virtual bool Editable => false;
         /// <summary>Whether the sample has changes by hand that can be undone.</summary>
         public virtual bool Undoable => Editable;
+        /// <summary>
+        /// Whether positions and weights depend on each other, so that the Inspector and the Scene view must not change single ones.
+        /// </summary>
+        internal virtual bool FixedPoints => false;
         /// <summary>Waves have a row of their own in the panel.</summary>
         internal virtual bool IsWave => false;
         /// <summary>The sample itself, or the one of its settings that is chosen.</summary>
