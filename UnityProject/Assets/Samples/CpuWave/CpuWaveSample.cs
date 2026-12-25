@@ -17,6 +17,7 @@ namespace Castelia.Samples
         CasteliaPatchNet Net => net ? net : net = GetComponent<CasteliaPatchNet>();
 
         internal override string ButtonName(bool english) => "CPU";
+        internal override bool IsWave => true;
         internal override string Tip(bool english) => english
             ? "C# updates 361 points. The GPU subdivides and draws 36 patches. View only."
             : "C# が制御点 361 個を更新。GPU が 36 片を分割・描画します。点の編集はできません。";

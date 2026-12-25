@@ -16,6 +16,7 @@ namespace Castelia.Samples
             ? "Drag the glowing point, then try a corner."
             : "光る点をドラッグして、角の点と比べてみましょう。";
         public override bool Editable => true;
+        internal override bool ShowsInput => true;
         public override int SuggestedPoint => 5;
 
         protected override void Awake()

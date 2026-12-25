@@ -26,6 +26,8 @@ cmake "-DUNITY_EDITOR_DIR=$editor" -P build.cmake
 - `Assets/Settings`：URP Asset と、`Castelia Surfaces` を追加した Renderer。Graphics と全 Quality に割り当て、色空間を Linear、Windows の API を D3D12 にする
 - `Assets/Samples/*/*.prefab` と `Assets/Samples/CasteliaDemo.unity`
 
+以前のデモを編集して使っている場合は、`Castelia > Add Missing Samples` で 3×3 の NURBS と球だけを足せる。ほかの形、配置、設定は変えない。
+
 Unity がない環境では、描画部分だけをビルドして試験できる（SDK のビルドが済んでいる場合）。
 
 ```powershell
@@ -50,7 +52,25 @@ Open `Castelia > Open Demo Scene` and press Play. Choose **EN** or **JA** at the
 
 表示は通常、線画、塗り＋線画、分割数、法線（色）、パッチ ID、影響範囲、ゼブラ。制御網と線画は独立して重ねられる。分割数の色は Bézier 1 片あたりの格子数 nu × nv（1〜4,096）を表す。影響範囲の色は、選んだ点を動かしたときに面がついてくる割合（正規化した基底関数の値。共有点は寄与の合計）で、重みを変えたときの動きではない。
 
-Game View の直接編集は最初の 3 例が対象。Play 中の変更は Scene と Prefab に残らない。残したい形は Scene View で編集する。
+Game View で点を直接編集できるのは Bézier、NURBS、円筒。球は重みだけを変える。Play 中の変更は Scene と Prefab に残らない。残したい形は Scene View で編集する。
+
+### NURBS の制御網を選ぶ
+
+NURBS は「制御網 / Net」で 2 つの設定を切り替える。一方を変換して他方を作るのではなく、独立した 2 つの形で、編集内容、選択点、取消の履歴も別に持つ。切り替えると、それまでの動きは止まる。
+
+| 設定 | 次数 U / V | 制御点 | 両軸のノット列 | Bézier 片 |
+|---|---|---|---|---|
+| Bézier（比較用） | 3 / 3 | 4 × 4 | なし | 1 |
+| NURBS 3×3（初期表示） | 2 / 2 | 3 × 3 | 0, 0, 0, 1, 1, 1 | 1 |
+| NURBS 4×4 | 2 / 2 | 4 × 4 | 0, 0, 0, 0.5, 1, 1, 1 | 4 |
+
+3×3 は内部ノットを持たず、双二次の有理 Bézier と等価。中央の点の重み w を変えると、パラメータ中央の高さは w / (w + 3) になり、外周は動かない。4×4 は途中のノットで区間が分かれ、角の点の影響はノットの向こうへ届かない。
+
+### 立方体の点から球を作る
+
+球は双二次の有理 Bézier 8 枚。制御点は立方体の頂点、辺の中点、面の中心の 26 か所にあり、動かない。重みの係数 q が √2/2 のとき真球になり、6 面の中心に接する。q = 1（等重み）では各片の中央が半径の約 9.3% 外へ膨らむ。
+
+共有配列は 40 要素で、南北の極は 8 要素ずつが同じ位置にある。重みは 1 と q に分かれるため、位置が同じでも統合しない。画面では極の印と、制御網の重なる線を 1 つにまとめている。極そのものでは U 方向の辺が 1 点に縮み、法線が定まらない。
 
 ### 光沢を見比べる
 
@@ -84,8 +104,9 @@ In **Inspect**, turn on **Stats** to see the last 10 seconds of triangle counts 
 | サンプル | 内容 | 更新 |
 |---|---|---|
 | [BezierPatch](UnityProject/Assets/Samples/BezierPatch/BezierPatchSample.cs) | 手で編集できる双三次 Bézier | C# |
-| [NurbsWeight](UnityProject/Assets/Samples/NurbsWeight/NurbsWeightSample.cs) | 制御点を動かさず、重みだけで変形する双二次 NURBS | C# |
+| [NurbsWeight](UnityProject/Assets/Samples/NurbsWeight/NurbsWeightSample.cs) | 制御点を動かさず、重みだけで変形する双二次 NURBS。3 × 3 と 4 × 4 | C# |
 | [Cylinder](UnityProject/Assets/Samples/Cylinder/CylinderSample.cs) | 四分円の有理 Bézier 4 枚。中央の重み √2/2 で真円 | C# |
+| [Sphere](UnityProject/Assets/Samples/Sphere/SphereSample.cs) | 立方体に並ぶ点と重みで作る球。有理 Bézier 8 枚 | C# |
 | [CpuWave](UnityProject/Assets/Samples/CpuWave/CpuWaveSample.cs) | 滑らかにつながる 6 × 6 枚の波面 | C# |
 | [GpuWave](UnityProject/Assets/Samples/GpuWave/GpuWave.compute) | 16 × 16 枚の波面。制御点は GPU 上だけにある | Compute Shader |
 

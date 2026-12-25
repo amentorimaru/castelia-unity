@@ -3,6 +3,7 @@
 #include <fstream>
 #include <random>
 #include "gpu_wave_cs.h"
+#include "grid_probe_cs.h"
 #include "seam_probe_cs.h"
 
 namespace {
@@ -68,18 +69,18 @@ struct SeamReport {
     int differentVertices = 0;  // vertices of equally divided edges that are not bitwise equal
 };
 // Reads back what the GPU decided and the vertices it uses along each seam. The shape consists of Bezier patches.
-SeamReport probe_seams(Gpu& gpu, const View& view, const Shape& shape, const std::vector<Seam>& seams) {
-    static ComPtr<ID3D12RootSignature> root;
-    static ComPtr<ID3D12PipelineState> pso;
-    if (!pso) {
-        check(gpu.device->CreateRootSignature(0, seam_probe_cs, sizeof seam_probe_cs, IID_PPV_ARGS(&root)));
-        D3D12_COMPUTE_PIPELINE_STATE_DESC d{};
-        d.pRootSignature = root.Get();
-        d.CS = {seam_probe_cs, sizeof seam_probe_cs};
-        check(gpu.device->CreateComputePipelineState(&d, IID_PPV_ARGS(&pso)));
-    }
+using Row = std::array<float, 4>;
+// What a compute shader reads from the prepared buffers of one shape. rows: results per piece.
+std::vector<Row> probe(Gpu& gpu, const View& view, const Shape& shape, D3D12_SHADER_BYTECODE code, UINT rows, UINT perPiece = 1) {
+    ComPtr<ID3D12RootSignature> root;
+    ComPtr<ID3D12PipelineState> pso;
+    check(gpu.device->CreateRootSignature(0, code.pShaderBytecode, code.BytecodeLength, IID_PPV_ARGS(&root)));
+    D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+    pd.pRootSignature = root.Get();
+    pd.CS = code;
+    check(gpu.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pso)));
     const auto& desc = shape.content.structure->desc;
-    const uint64_t bytes = uint64_t(desc.patch_count) * 261 * 16;
+    const uint64_t bytes = uint64_t(desc.patch_count) * rows * sizeof(Row);
     auto result = gpu.linear(D3D12_HEAP_TYPE_DEFAULT, bytes, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     auto readback = gpu.linear(D3D12_HEAP_TYPE_READBACK, bytes, D3D12_RESOURCE_STATE_COPY_DEST);
     Frame frame;
@@ -98,15 +99,29 @@ SeamReport probe_seams(Gpu& gpu, const View& view, const Shape& shape, const std
     gpu.list->SetComputeRootShaderResourceView(2, b.topology.address());
     gpu.list->SetComputeRootShaderResourceView(3, b.patch_states.address());
     gpu.list->SetComputeRootUnorderedAccessView(4, result->GetGPUVirtualAddress());
-    gpu.list->Dispatch(desc.patch_count, 1, 1);
+    gpu.list->Dispatch(desc.patch_count, perPiece, perPiece);
     gpu.transition(result.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
     gpu.list->CopyResource(readback.Get(), result.Get());
     gpu.submit();
-
     void* mapped = nullptr;
     check(readback->Map(0, nullptr, &mapped));
-    using Row = std::array<float, 4>;
-    const auto* rows = static_cast<const Row*>(mapped);
+    std::vector<Row> values(desc.patch_count * rows);
+    std::memcpy(values.data(), mapped, bytes);
+    const D3D12_RANGE none{};
+    readback->Unmap(0, &none);
+    return values;
+}
+// Position (and flags) and normal of vertex (i, j) of piece p, 64 x 64 cells.
+struct Grid {
+    std::vector<Row> rows;
+    Grid(Gpu& gpu, const View& view, const Shape& s) : rows(probe(gpu, view, s, {grid_probe_cs, sizeof grid_probe_cs}, 2 * 65 * 65, 65)) {}
+    const Row& position(int p, int i, int j) const { return rows[2 * (65 * (65 * p + i) + j)]; }
+    const Row& normal(int p, int i, int j) const { return rows[2 * (65 * (65 * p + i) + j) + 1]; }
+};
+
+SeamReport probe_seams(Gpu& gpu, const View& view, const Shape& shape, const std::vector<Seam>& seams) {
+    const auto values = probe(gpu, view, shape, {seam_probe_cs, sizeof seam_probe_cs}, 261);
+    const Row* rows = values.data();
     SeamReport report;
     for (const Seam& s : seams) {
         const Row *a = rows + 261 * s.patchA, *c = rows + 261 * s.patchB;
@@ -120,8 +135,6 @@ SeamReport probe_seams(Gpu& gpu, const View& view, const Shape& shape, const std
         for (int k = 0; k <= count; ++k)
             report.differentVertices += std::memcmp(&edgeA[k], &edgeB[s.reversed ? count - k : k], 12) != 0;
     }
-    const D3D12_RANGE none{};
-    readback->Unmap(0, &none);
     return report;
 }
 
@@ -695,6 +708,126 @@ void run(Gpu& gpu) {
         const auto m = seen(bent, 0, 0);
         const uint32_t linearV = 16;
         expect(!(m.pieces[0].flags & linearV) && m.pieces[0].request[1] == 64 && m.pieces[1].size[1] == 64 && m.triangles > 512, "A bent cylinder is divided along v");
+    }
+
+    // The 3 x 3 NURBS: height w / (w + 3) in the middle, and an outline that the weight does not touch.
+    {
+        const Grid one(gpu, scene, grid3(1)), six(gpu, scene, grid3(6));
+        std::printf("      3 x 3 height at u = v = 0.5: %.7f and %.7f\n", one.position(0, 32, 32)[1], six.position(0, 32, 32)[1]);
+        float moved = 0;  // only rounding: the weights are scaled to at most 1
+        for (int k = 0; k <= 64; ++k)
+            for (const auto [i, j] : {std::pair{0, k}, {64, k}, {k, 0}, {k, 64}}) 
+                for (int c = 0; c < 3; ++c) moved = std::max(moved, std::abs(one.position(0, i, j)[c] - six.position(0, i, j)[c]));
+        std::printf("      3 x 3 outline moves by %.3g\n", moved);
+        expect(std::abs(one.position(0, 32, 32)[1] - 0.25f) < 1e-6f && std::abs(six.position(0, 32, 32)[1] - 2 / 3.f) < 1e-6f && moved < 1e-6f, "3 x 3 NURBS: 1/4 and 2/3, same outline");
+        const Shape three = grid3(1), large = grid4(0.65f, true);
+        View v = scene;
+        v.lod.fixedU = v.lod.fixedV = 8;
+        for (int perPixel : {0, 1}) {
+            Drawn a{&three}, b{&large};
+            a.perPixel = b.perPixel = perPixel;
+            gpu.shot(v, {a, b});
+            expect(gpu.triangles == std::vector{128, 512}, "3 x 3 and 4 x 4 with fixed 8 x 8: 128 and 512 triangles");
+        }
+        // Influence of the corner point (0, 0) of the 4 x 4 net and of the middle point of the 3 x 3 net.
+        auto influence = [&](Shape s, int point) {
+            const int n = s.countU * s.countV;
+            for (int i = 0; i < n; ++i) s.points[3 * i] = float(i == point), s.points[3 * i + 1] = s.points[3 * i + 2] = 0;
+            s.update();
+            return Grid(gpu, scene, s);
+        };
+        const auto corner = influence(large, 0);
+        float beyond = 0;
+        for (int p = 1; p < 4; ++p)
+            for (int i = 0; i <= 64; ++i)
+                for (int j = 0; j <= 64; ++j) beyond = std::max(beyond, std::abs(corner.position(p, i, j)[0]));
+        expect(beyond == 0 && corner.position(0, 0, 0)[0] == 1, "4 x 4: the corner point ends at the inner knots");
+        const auto middle1 = influence(grid3(1), 4), middle6 = influence(grid3(6), 4);
+        expect(std::abs(middle1.position(0, 32, 32)[0] - 0.25f) < 1e-6f && std::abs(middle6.position(0, 32, 32)[0] - 2 / 3.f) < 1e-6f, "3 x 3: influence of the middle point is 1/4 and 2/3");
+    }
+
+    // The sphere of eight pieces over a cube of control points.
+    {
+        const float circle = std::sqrt(0.5f);
+        // From the input alone, in double precision.
+        for (const auto [q, exact] : {std::pair{std::sqrt(0.5), true}, {1., false}}) {
+            const float ring[9][2] = {{0, 1}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1}};
+            const double width[5] = {0, 1, 1, 1, 0}, height[5] = {-1, -1, 0, 1, 1};
+            double worst = 0, middle = 0;
+            for (int p = 0; p < 8; ++p)
+                for (int i = 0; i <= 64; ++i)
+                    for (int j = 0; j <= 64; ++j) {
+                        const double u = i / 64., v = j / 64.;
+                        const double bu[3] = {(1 - u) * (1 - u), 2 * u * (1 - u) * q, u * u}, bv[3] = {(1 - v) * (1 - v), 2 * v * (1 - v) * q, v * v};
+                        double h[4]{};
+                        for (int a = 0; a < 3; ++a)
+                            for (int b = 0; b < 3; ++b) {
+                                const int r = p / 2 * 2 + a, c = p % 2 * 2 + b;
+                                const double w = bu[a] * bv[b];
+                                h[0] += w * width[c] * ring[r][0]; h[1] += w * height[c]; h[2] += w * width[c] * ring[r][1]; h[3] += w;
+                            }
+                        const double radius = std::sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]) / h[3];
+                        worst = std::max(worst, std::abs(radius - 1));
+                        if (i == 32 && j == 32) middle = std::max(middle, radius);
+                    }
+            std::printf("      input q=%.4f: largest radius error %.3g, middle of a piece %.6f\n", q, worst, middle);
+            expect(exact ? worst <= 1e-12 : std::abs(middle - std::sqrt(153 / 128.)) < 1e-12, "Sphere from the input in double precision");
+        }
+        for (float q : {circle, 0.85f, 1.f}) {
+            const Shape s = sphere(q);
+            const Grid g(gpu, scene, s);
+            double worst = 0, tilt = 0, middle = 0;
+            int undefined = 0, invalid = 0;
+            for (int p = 0; p < 8; ++p)
+                for (int i = 0; i <= 64; ++i)
+                    for (int j = 0; j <= 64; ++j) {
+                        const Row &x = g.position(p, i, j), &n = g.normal(p, i, j);
+                        const double r = std::sqrt(double(x[0]) * x[0] + double(x[1]) * x[1] + double(x[2]) * x[2]);
+                        invalid += !std::isfinite(r + n[0] + n[1] + n[2]);
+                        worst = std::max(worst, std::abs(r / double(0.8f) - 1));
+                        if (i == 32 && j == 32) middle = std::max(middle, r / double(0.8f));
+                        if (p % 2 ? j == 64 : j == 0) { undefined += x[3] != 0; continue; }
+                        const double c[3] = {double(x[1]) * n[2] - double(x[2]) * n[1], double(x[2]) * n[0] - double(x[0]) * n[2], double(x[0]) * n[1] - double(x[1]) * n[0]};
+                        tilt = std::max(tilt, std::atan2(std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]), double(x[0]) * n[0] + double(x[1]) * n[1] + double(x[2]) * n[2]) * 57.29577951308232);
+                    }
+            int different = 0;
+            for (const Seam& e : s.seams)
+                for (int k = 0; k <= 64; ++k)
+                    different += std::memcmp(&g.position(e.patchA, e.edgeA == 1 ? 64 : k, e.edgeA == 1 ? k : 64), &g.position(e.patchB, e.edgeB == 0 ? 0 : k, e.edgeB == 0 ? k : 0), 12) != 0;
+            std::printf("      q=%.4f: largest radius error %.3g, normal %.4f degrees off the radius, middle %.6f, %d pole vertices without normal\n", q, worst, tilt, middle, undefined);
+            expect(invalid == 0 && different == 0 && s.seams.size() == 12, "Sphere q = " + std::to_string(q) + ": finite, both sides of 12 seams equal");
+            if (q == circle) expect(worst <= 1e-5 && tilt <= 0.1, "Sphere on the GPU: radius within 1e-5, outward normals within 0.1 degrees");
+            if (q == 1) expect(std::abs(middle - std::sqrt(153 / 128.)) < 1e-5, "Equal weights: pieces bulge to 1.0933");
+            // Adaptive subdivision from many sides, and pictures without a gap.
+            int bad = 0, gaps = 0;
+            for (float pitch : {-1.55f, -0.8f, 0.f, 0.5f, 1.55f})
+                for (float distance : {1.4f, 2.6f, 9.f}) {
+                    View v = camera(pitch, distance, 1.5f, true, true);
+                    for (int fixed : {0, 2, 8}) {
+                        v.lod.fixedU = v.lod.fixedV = fixed;
+                        const auto r = probe_seams(gpu, v, s, s.seams);
+                        bad += r.differentCounts + r.differentVertices;
+                        for (int perPixel : {0, 1}) {
+                            Drawn d{&s};
+                            d.perPixel = perPixel;
+                            gaps += holes(gpu.shot(v, {d}));
+                        }
+                    }
+                }
+            expect(bad == 0 && gaps == 0, "Sphere q = " + std::to_string(q) + ": seams agree and no background shows through");
+        }
+        const Shape s = sphere(circle);
+        for (int fixed : {8, 64}) {
+            View v = scene;
+            v.lod.fixedU = v.lod.fixedV = fixed;
+            gpu.shot(v, {{&s}});
+            expect(gpu.triangles[0] == 16 * fixed * fixed, "Sphere with fixed counts: " + std::to_string(gpu.triangles[0]));
+        }
+        for (const auto [name, pitch] : {std::pair{"sphere_north", 1.5f}, {"sphere_south", -1.5f}, {"sphere_side", 0.5f}}) {
+            Drawn d{&s, place(0, 0, 0), zebra};
+            d.perPixel = 1;
+            save(gpu.shot(camera(pitch, 1.6f, 1.5f, true, true), {d}), name);
+        }
     }
 
     // Influence values go through the same decomposition: moving point k by d moves the surface by d * influence.

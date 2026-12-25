@@ -1,5 +1,132 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!1 &9139582859715501268
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6656430783142803687}
+  - component: {fileID: 7041589416481472859}
+  - component: {fileID: 8114462265800402436}
+  m_Layer: 0
+  m_Name: NurbsWeight3x3
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6656430783142803687
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9139582859715501268}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 4}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8593075386441950635}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7041589416481472859
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9139582859715501268}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c177f51fdc4cff8f24481345edb3e7d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  color: {r: 0.95, g: 0.55, b: 0.2, a: 1}
+  degreeU: 2
+  degreeV: 2
+  countU: 3
+  countV: 3
+  knotsU:
+  - 0
+  - 0
+  - 0
+  - 1
+  - 1
+  - 1
+  knotsV:
+  - 0
+  - 0
+  - 0
+  - 1
+  - 1
+  - 1
+  points:
+  - {x: -1, y: 0, z: -1}
+  - {x: -1, y: 0, z: 0}
+  - {x: -1, y: 0, z: 1}
+  - {x: 0, y: 0, z: -1}
+  - {x: 0, y: 1, z: 0}
+  - {x: 0, y: 0, z: 1}
+  - {x: 1, y: 0, z: -1}
+  - {x: 1, y: 0, z: 0}
+  - {x: 1, y: 0, z: 1}
+  weights:
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  indices: 000000000100000002000000030000000400000005000000060000000700000008000000
+  seams: []
+  initialPoints:
+  - {x: -1, y: 0, z: -1}
+  - {x: -1, y: 0, z: 0}
+  - {x: -1, y: 0, z: 1}
+  - {x: 0, y: 0, z: -1}
+  - {x: 0, y: 1, z: 0}
+  - {x: 0, y: 0, z: 1}
+  - {x: 1, y: 0, z: -1}
+  - {x: 1, y: 0, z: 0}
+  - {x: 1, y: 0, z: 1}
+  initialWeights:
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  - 1
+  distinctNetLines: 0
+--- !u!114 &8114462265800402436
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9139582859715501268}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b5160bb0dba73f2f51abc2e2b72a1d2d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  title: "\u53CC\u4E8C\u6B21 NURBS\uFF08\u91CD\u307F\u3060\u3051\u3092\u5909\u66F4\uFF09"
+  instructions: "\u5236\u5FA1\u70B9\u306F\u52D5\u304B\u305A\u3001\u70B9 (1, 1) \u306E\u91CD\u307F\u3060\u3051\u304C
+    1\u301C6 \u3067\u5909\u308F\u308A\u307E\u3059\u3002\u9762\u304C\u305D\u306E\u70B9\u306B\u5F15\u304D\u5BC4\u305B\u3089\u308C\u307E\u3059\u3002"
+  playing: 0
+  speed: 1
+  largest: 6
+  point: 4
+  simple: {fileID: 0}
 --- !u!1 &9200850561850905604
 GameObject:
   m_ObjectHideFlags: 0
@@ -30,7 +157,8 @@ Transform:
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children: []
+  m_Children:
+  - {fileID: 6656430783142803687}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &3589199652699436952
@@ -99,3 +227,5 @@ MonoBehaviour:
   playing: 1
   speed: 1
   largest: 6
+  point: 5
+  simple: {fileID: 8114462265800402436}

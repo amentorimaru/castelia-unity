@@ -67,6 +67,41 @@ Shape grid4(float lift, bool nurbs = false) {
     return s;
 }
 
+// Same points and weights as SphereSample.cs. q = sqrt(2)/2: sphere of radius 0.8, q = 1: all weights equal.
+Shape sphere(float q) {
+    const float ring[8][2] = {{0, 1}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}};  // x, z
+    const float width[5] = {0, 1, 1, 1, 0}, height[5] = {-1, -1, 0, 1, 1};
+    Shape s;
+    s.degreeU = s.degreeV = 2;
+    s.countU = s.countV = 3;
+    s.patches = 8;
+    for (int u = 0; u < 4; ++u)
+        for (int v = 0; v < 2; ++v) {
+            for (int k = 0; k < 9; ++k) {
+                const int i = (2 * u + k / 3) % 8, j = 2 * v + k % 3;
+                s.points.insert(s.points.end(), {0.8f * width[j] * ring[i][0], 0.8f * height[j], 0.8f * width[j] * ring[i][1]});
+                s.weights.push_back((i % 2 ? q : 1) * (j % 2 ? q : 1));
+            }
+            s.seams.push_back({2 * u + v, 1, 2 * ((u + 1) % 4) + v, 0, 0});
+            if (v == 0) s.seams.push_back({2 * u, 3, 2 * u + 1, 2, 0});
+        }
+    s.update();
+    return s;
+}
+// The 3 x 3 setting of NurbsWeightSample.cs.
+Shape grid3(float weight) {
+    Shape s;
+    s.degreeU = s.degreeV = 2;
+    s.countU = s.countV = 3;
+    s.knots = {0, 0, 0, 1, 1, 1};
+    for (int i = 0; i < 9; ++i) {
+        s.points.insert(s.points.end(), {float(i / 3 - 1), i == 4 ? 1.f : 0.f, float(i % 3 - 1)});
+        s.weights.push_back(i == 4 ? weight : 1);
+    }
+    s.update();
+    return s;
+}
+
 Matrix matrix(std::array<float, 16> rows) {
     Matrix m;
     for (int r = 0; r < 4; ++r)

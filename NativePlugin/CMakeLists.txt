@@ -70,7 +70,12 @@ if(BUILD_TESTING)
         COMMAND "${DXC}" -nologo -WX -O3 -T cs_6_0 -E Probe -Vn seam_probe_cs -Fh "${probe_header}" -I "${castelia_HLSL_INCLUDE_DIR}"
             "${CMAKE_CURRENT_SOURCE_DIR}/seam_probe.hlsl"
         DEPENDS seam_probe.hlsl "${castelia_SURFACE_HLSL}" VERBATIM)
-    add_executable(surface_test test.cpp test_host.hpp "${wave_header}" "${probe_header}")
+    set(grid_header "${CMAKE_CURRENT_BINARY_DIR}/grid_probe_cs.h")
+    add_custom_command(OUTPUT "${grid_header}"
+        COMMAND "${DXC}" -nologo -WX -O3 -T cs_6_0 -E Grid -Vn grid_probe_cs -Fh "${grid_header}" -I "${castelia_HLSL_INCLUDE_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/seam_probe.hlsl"
+        DEPENDS seam_probe.hlsl "${castelia_SURFACE_HLSL}" VERBATIM)
+    add_executable(surface_test test.cpp test_host.hpp "${wave_header}" "${probe_header}" "${grid_header}")
     target_include_directories(surface_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(surface_test PRIVATE surface)
     add_test(NAME d3d12_surface COMMAND surface_test)

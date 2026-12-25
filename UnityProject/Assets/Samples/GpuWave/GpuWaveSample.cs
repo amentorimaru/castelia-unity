@@ -14,6 +14,7 @@ namespace Castelia.Samples
         CasteliaGpuPatches Patches => patches ? patches : patches = GetComponent<CasteliaGpuPatches>();
 
         internal override string ButtonName(bool english) => "GPU";
+        internal override bool IsWave => true;
         internal override string Tip(bool english) => english
             ? "A compute shader updates the points. The GPU subdivides and draws 256 patches. Points stay on the GPU."
             : "Compute Shader が制御点を更新。GPU が 256 片を分割・描画します。制御点の表示と編集はできません。";

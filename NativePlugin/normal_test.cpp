@@ -349,10 +349,11 @@ void run(Gpu& gpu, std::ostream* csv) {
 
     GpuWave wave(gpu);
     wave.write(0.7f);
-    const Shape cpu = cpu_wave(0.7f), one = nurbs(1), six = nurbs(6), round = cylinder(), roof = ridge();
+    const Shape cpu = cpu_wave(0.7f), one = nurbs(1), six = nurbs(6), round = cylinder(), roof = ridge(), three = grid3(6), ball = sphere(std::sqrt(0.5f)), cube = sphere(1);
     struct Case { std::string name; const Shape* shape; Surface s; };
     const Case cases[] = {{"CPU wave", &cpu, surface(cpu)}, {"GPU wave", &wave.shape, wave.values}, {"NURBS weight 1", &one, surface(one)},
-                          {"NURBS weight 6", &six, surface(six)}, {"Cylinder", &round, surface(round)}, {"Ridge", &roof, surface(roof)}};
+                          {"NURBS weight 6", &six, surface(six)}, {"Cylinder", &round, surface(round)}, {"Ridge", &roof, surface(roof)},
+                          {"NURBS 3 x 3 weight 6", &three, surface(three)}, {"Sphere", &ball, surface(ball)}, {"Sphere, equal weights", &cube, surface(cube)}};
     for (const auto& c : cases) {
         const auto coarse = both(c.name, standard, *c.shape, c.s, place(0, 0, 0), 2);
         expect(accurate(coarse.evaluated) && coarse.interpolated.most > 0.5 && coarse.interpolated.mean() > 20 * coarse.evaluated.mean(),
@@ -374,6 +375,13 @@ void run(Gpu& gpu, std::ostream* csv) {
         for (const auto& [name, world] : worlds)
             expect(accurate(both(c->name + ", " + name, standard, *c->shape, c->s, world, 4).evaluated), c->name + ", " + name);
     }
+
+    // Close to the poles, where one edge of every piece is a point.
+    for (float side_ : {1.f, -1.f})
+        for (int fixed : {8, 64, 0}) {
+            const auto e = both(side_ > 0 ? "Sphere, north pole" : "Sphere, south pole", camera(side_ * 1.5f, 1.1f, 1.5f, true, true), ball, surface(ball), place(0, 0, 0), fixed).evaluated;
+            expect(e.samples > 5000 && e.most <= 0.1 && e.missing == 0 && e.replaced <= 1, "Pole of the sphere: valid normals around it");
+        }
 
     // Copied GPU points stay readable for the pixels: updated, not updated, updated again.
     {

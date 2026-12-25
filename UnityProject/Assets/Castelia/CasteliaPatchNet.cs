@@ -18,6 +18,7 @@ namespace Castelia
         [SerializeField, HideInInspector] CasteliaSeam[] seams = Array.Empty<CasteliaSeam>();
         [SerializeField, HideInInspector] Vector3[] initialPoints = Array.Empty<Vector3>();
         [SerializeField, HideInInspector] float[] initialWeights = Array.Empty<float>();
+        [SerializeField, HideInInspector] bool distinctNetLines;
         Vector3[] patchPoints;
         float[] patchWeights;
 
@@ -28,6 +29,14 @@ namespace Castelia
         public override float[] EditableWeights => Rational ? weights : null;
         public bool Rational => weights.Length > 0;
         public int PatchCount => indices.Length / (countU * countV);
+
+        protected override bool DistinctNetLines => distinctNetLines;
+        /// <summary>For shapes with collapsed edges: common lines of the control net are drawn once, not once per patch, and fainter.</summary>
+        public void ShowDistinctNetLines()
+        {
+            distinctNetLines = true;
+            MarkChanged();
+        }
 
         /// <summary>Defines the shape. indices holds countU * countV pool indices per patch, v fastest.</summary>
         public void Define(int degreeU, int degreeV, int countU, int countV, Vector3[] points, float[] weights, int[] indices,

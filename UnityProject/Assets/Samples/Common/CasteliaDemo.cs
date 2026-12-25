@@ -33,7 +33,7 @@ namespace Castelia.Samples
         readonly DrawHistory history = new DrawHistory();
         DemoPanel ui;
 
-        CasteliaSample Sample => samples[current];
+        CasteliaSample Sample => samples[current].Active;
         // The one answer to what is drawn, for the renderer, the buttons and the legend.
         CasteliaDisplay Shown => showInfluence && Sample.Editable ? CasteliaDisplay.Influence : display;
 
@@ -182,31 +182,49 @@ namespace Castelia.Samples
             if (CasteliaRendering.Problem is { } problem)
                 ui.Hint(ui.T(problem, "Rendering unavailable. Check the Console, D3D12 and CasteliaUnity.dll."));
 
-            // Three editable shapes, then the two wave generators.
             GUILayout.BeginHorizontal();
-            for (int i = 0; i < samples.Length; i++)
-            {
-                if (i == 3)
-                {
-                    GUILayout.EndHorizontal();
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label(ui.T("波面", "Waves"), GUILayout.Width(105));
-                }
-                if (ui.Button(samples[i].ButtonName(ui.English), i == current) && i != current)
-                {
-                    current = i;
-                    fixedView = null;
-                    measured = null;
-                    editor.Attach(Sample);
-                }
-            }
+            Choose(false);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ui.T("波面", "Waves"), GUILayout.Width(105));
+            Choose(true);
             GUILayout.EndHorizontal();
             GUILayout.Space(10);
             page = ui.Pair(page, ui.T("編集", "Edit"), ui.T("解析", "Inspect"));
+            if (samples[current].Settings(ui)) Switched();
+            if (Sample.ShowsInput) ui.Hint(Input(Sample.Shape));
             if (Sample.Shape.Error != null)
                 ui.Hint(ui.T("描画エラー　", "Render error   ") + Sample.Shape.Error);
             if (page == 0) Make();
             else Inspect();
+        }
+
+        // The shapes to edit in one row, the wave generators in the next, whatever their order in the scene.
+        void Choose(bool waves)
+        {
+            for (int i = 0; i < samples.Length; i++)
+                if (samples[i].IsWave == waves && ui.Button(samples[i].ButtonName(ui.English), i == current) && i != current)
+                {
+                    current = i;
+                    Switched();
+                }
+        }
+
+        // Nothing that belongs to the shape from before may be shown with the new one.
+        void Switched()
+        {
+            fixedView = null;
+            measured = null;
+            history.Clear();
+            editor.Attach(Sample);
+        }
+
+        string Input(CasteliaShape shape)
+        {
+            bool cubic = shape.Degrees.u == 3;
+            int points = shape.EditablePoints.Length, pieces = shape.PieceCount;
+            return ui.T($"{(cubic ? "双三次" : "双二次")} · {points} 点 · {pieces} 片",
+                $"{(cubic ? "Bicubic" : "Biquadratic")} · {points} points · {pieces} {(pieces == 1 ? "patch" : "patches")}");
         }
 
         void CameraControls()
@@ -399,10 +417,15 @@ namespace Castelia.Samples
             showDetails = ui.Toggle("詳細", "Details", showDetails);
             if (!showDetails) return;
             var points = Sample.Shape.EditablePoints;
-            string count = points != null ? points.Length.ToString() : ui.T("GPU のみ", "GPU only");
-            ui.Value($"{ui.T("パッチ", "Patches")}  {m.Patches}    {ui.T("制御点", "Points")}  {count}");
+            string count = Sample.PointCount(ui.English) ??
+                $"{ui.T("制御点", "Points")}  {(points != null ? points.Length.ToString() : ui.T("GPU のみ", "GPU only"))}";
+            ui.Value($"{ui.T("パッチ", "Patches")}  {(points != null ? Sample.Shape.PieceCount : m.Patches)}    {count}");
             ui.Hint($"{ui.Describe(m.Lod)}\n{m.Width} × {m.Height}    {ui.T("フレーム", "Frame")}  {m.Frame}");
-            if (m.Patches == 0) return;
+            if (m.Patches == 0)
+            {
+                ui.Hint(ui.T("カメラの外にあるため、描画していません。", "Outside the camera. Nothing is drawn."));
+                return;
+            }
             ui.Hint(ui.T($"最大 {m.MaxTriangles:N0} 枚から {m.Reduction:0.0}% 削減",
                 $"{m.Reduction:0.0}% fewer than the maximum of {m.MaxTriangles:N0}"));
             ui.Hint(ui.T("GPU 時間は曲面と線画の描画のみ。制御点の更新と分割計算は含みません。",

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -97,6 +98,22 @@ namespace Castelia
         public string Error { get; private set; }
         internal int Handle => handle;
         internal Bounds LocalBounds => description.Bounds;
+        /// <summary>Degree along u and v as entered, before any degree elevation of the SDK. Valid once drawn.</summary>
+        internal (int u, int v) Degrees => (description.DegreeU, description.DegreeV);
+        /// <summary>Bezier pieces of the whole shape, whether or not a camera sees them. Valid once drawn.</summary>
+        internal int PieceCount => description.PatchCount * Spans(description.KnotsU) * Spans(description.KnotsV);
+
+        // Knot intervals that are not empty.
+        static int Spans(double[] knots)
+        {
+            int count = 0;
+            for (int i = 1; i < (knots?.Length ?? 0); ++i)
+                if (knots[i] > knots[i - 1]) ++count;
+            return Mathf.Max(1, count);
+        }
+
+        /// <summary>For a net around the shape: every line between two places once, none without length, all fainter.</summary>
+        protected virtual bool DistinctNetLines => false;
 
         protected abstract void Describe(CasteliaDescription description);
 
@@ -170,6 +187,20 @@ namespace Castelia
             return bounds;
         }
 
+        static List<int> Distinct(Vector3[] points, List<int> lines)
+        {
+            var result = new List<int>();
+            var known = new HashSet<(Vector3, Vector3)>();
+            for (int i = 0; i < lines.Count; i += 2)
+            {
+                Vector3 a = points[lines[i]], b = points[lines[i + 1]];
+                if (a.Equals(b) || known.Contains((b, a)) || !known.Add((a, b))) continue;
+                result.Add(lines[i]);
+                result.Add(lines[i + 1]);
+            }
+            return result;
+        }
+
         /// <summary>Line mesh of the control net, or null when the points only exist on the GPU.</summary>
         internal Mesh ControlNet()
         {
@@ -184,8 +215,10 @@ namespace Castelia
                 if (i % d.CountV != d.CountV - 1) { lines.Add(i); lines.Add(i + 1); }
                 if (i / d.CountV % d.CountU != d.CountU - 1) { lines.Add(i); lines.Add(i + d.CountV); }
             }
+            if (DistinctNetLines) lines = Distinct(d.Points, lines);
             net.Clear();
             net.SetVertices(d.Points);
+            if (DistinctNetLines) net.SetColors(Enumerable.Repeat(new Color(1, 1, 1, 0.45f), d.Points.Length).ToArray());
             net.SetIndices(lines, MeshTopology.Lines, 0);
             return net;
         }

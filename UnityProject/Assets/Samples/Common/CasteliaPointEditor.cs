@@ -9,10 +9,11 @@ namespace Castelia.Samples
     /// </summary>
     public sealed class CasteliaPointEditor
     {
-        const float Radius = 7, SmallRadius = 2, PickRadius = 16;
+        const float Radius = 7, PickRadius = 16;
         static readonly Color free = new Color(0.55f, 0.85f, 1f), chosen = new Color(1f, 0.85f, 0.2f), before = Color.white;
 
         readonly Dictionary<CasteliaSample, Stack<CasteliaShapeState>> histories = new Dictionary<CasteliaSample, Stack<CasteliaShapeState>>();
+        readonly Dictionary<CasteliaSample, int> selections = new Dictionary<CasteliaSample, int>();
         CasteliaSample sample;
         Texture2D disc, ring;
         int control;             // IMGUI control that owns the mouse while a point is dragged, or 0
@@ -34,10 +35,11 @@ namespace Castelia.Samples
             {
                 sample.Editing -= Remember;
                 sample.Shape.Highlight = -1;
+                selections[sample] = Selected;
             }
             sample = next;
             previous = null;
-            Selected = sample ? sample.SuggestedPoint : -1;
+            Selected = !sample ? -1 : selections.TryGetValue(sample, out int known) ? known : sample.SuggestedPoint;
             if (sample) sample.Editing += Remember;
         }
 
@@ -81,7 +83,7 @@ namespace Castelia.Samples
         public void Restart()
         {
             Release();
-            if (sample.Editable) sample.BeginEdit();
+            if (sample.Undoable) sample.BeginEdit();
             sample.SetPlaying(false);
             sample.Restart();
             previous = null;
@@ -203,11 +205,11 @@ namespace Castelia.Samples
             }
             for (int i = 0; i < points.Length; ++i)
             {
-                if (projected[i].z <= camera.nearClipPlane) continue;
+                if (projected[i].z <= camera.nearClipPlane || !sample.Marked(i)) continue;
                 bool selected = sample.Editable && i == Selected;
                 var color = selected ? chosen : free;
                 if (!selected) color.a = Mathf.Lerp(1, 0.35f, Mathf.InverseLerp(first, last, projected[i].z));  // farther = fainter
-                Stamp(disc, projected[i], sample.Editable ? Radius : SmallRadius, color);
+                Stamp(disc, projected[i], sample.MarkerRadius, color);
                 // The selected point breathes until something has been changed, to show where to begin.
                 if (selected) Stamp(ring, projected[i], sample.Edited || Dragging ? 13 : 14 + 3 * Mathf.Sin(5 * Time.unscaledTime), chosen);
             }

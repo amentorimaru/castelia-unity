@@ -23,7 +23,7 @@ namespace Castelia
         static bool DemoExists()
         {
             if (File.Exists(ScenePath) || File.Exists(Samples + "/Common/Occluder.mat")) return true;
-            foreach (var name in new[] { "BezierPatch", "NurbsWeight", "Cylinder", "CpuWave", "GpuWave" })
+            foreach (var name in new[] { "BezierPatch", "NurbsWeight", "Cylinder", "CpuWave", "GpuWave", "Sphere" })
                 if (File.Exists(PrefabPath(name))) return true;
             return false;
         }
@@ -116,7 +116,7 @@ namespace Castelia
             light.intensity = 1.1f;
             light.transform.rotation = Quaternion.Euler(50, 30, 0);
 
-            var samples = new CasteliaSample[5];
+            var samples = new CasteliaSample[6];
             var bezier = NewSample<CasteliaPatch, BezierPatchSample>("BezierPatch", out var bezierShape, "双三次 Bézier（C# で更新）",
                 "停止し、Scene View で制御点をドラッグすると形が変わります。再生すると内側の 4 点が動きます。");
             bezierShape.Color = new Color(0.25f, 0.6f, 0.95f);
@@ -126,6 +126,7 @@ namespace Castelia
                 "制御点は動かず、点 (1, 1) の重みだけが 1〜6 で変わります。面がその点に引き寄せられます。");
             nurbsShape.Surface = CasteliaPatch.SurfaceKind.QuadraticNurbs;
             nurbsShape.Color = new Color(0.95f, 0.55f, 0.2f);
+            nurbs.AddSimple();
             samples[1] = SaveSample(nurbs, 1);
 
             var cylinder = NewSample<CasteliaPatchNet, CylinderSample>("Cylinder", out var cylinderShape, "円筒（有理 Bézier 4 枚）",
@@ -145,6 +146,7 @@ namespace Castelia
             gpu.Build(AssetDatabase.LoadAssetAtPath<ComputeShader>(Samples + "/GpuWave/GpuWave.compute"));
             gpuShape.Color = new Color(0.7f, 0.5f, 0.95f);
             samples[4] = SaveSample(gpu, 4);
+            samples[5] = NewSphere();
 
             // An ordinary URP object to show the common depth buffer.
             var material = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.8f, 0.8f, 0.8f) };
@@ -162,6 +164,56 @@ namespace Castelia
             EditorSceneManager.SaveScene(scene, ScenePath);
         }
 
+        static CasteliaSample NewSphere()
+        {
+            var sphere = NewSample<CasteliaPatchNet, SphereSample>("Sphere", out var shape, "球（有理 Bézier 8 枚）",
+                "制御点は立方体の表面に並びます。重みだけで球になり、等しくすると外へ膨らみます。");
+            sphere.Build();
+            sphere.SetPlaying(false);
+            shape.Color = new Color(0.35f, 0.55f, 0.9f);
+            return SaveSample(sphere, 5);
+        }
+
+        /// <summary>Adds what is missing in a demo from before: the 3 x 3 NURBS and the sphere. Keeps everything else.</summary>
+        [MenuItem("Castelia/Add Missing Samples")]
+        static void AddMissing()
+        {
+            if (!File.Exists(ScenePath) || !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            string path = PrefabPath("NurbsWeight");
+            if (File.Exists(path))
+            {
+                var root = PrefabUtility.LoadPrefabContents(path);
+                var nurbs = root.GetComponent<NurbsWeightSample>();
+                if (nurbs && nurbs.Active == nurbs)
+                {
+                    nurbs.AddSimple();
+                    PrefabUtility.SaveAsPrefabAsset(root, path);
+                }
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+            var scene = EditorSceneManager.OpenScene(ScenePath);
+            var demo = Object.FindFirstObjectByType<CasteliaDemo>();
+            if (!demo || Object.FindFirstObjectByType<SphereSample>()) return;
+            CasteliaSample sphere;
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath("Sphere"));
+            if (prefab)
+            {
+                var o = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+                o.transform.position = Place(5);
+                sphere = o.GetComponent<CasteliaSample>();
+            }
+            else sphere = NewSphere();
+            var serialized = new SerializedObject(demo);
+            var samples = serialized.FindProperty("samples");
+            samples.arraySize++;
+            samples.GetArrayElementAtIndex(samples.arraySize - 1).objectReferenceValue = sphere;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+        }
+
+        static Vector3 Place(int place) => new Vector3(6 * place, 0, 0);
+
         static TSample NewSample<TShape, TSample>(string name, out TShape shape, string title, string instructions)
             where TShape : CasteliaShape where TSample : CasteliaSample
         {
@@ -175,8 +227,9 @@ namespace Castelia
         static CasteliaSample SaveSample(CasteliaSample sample, int place)
         {
             var o = sample.gameObject;
+            Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath(o.name)));
             PrefabUtility.SaveAsPrefabAssetAndConnect(o, PrefabPath(o.name), InteractionMode.AutomatedAction);
-            o.transform.position = new Vector3(6 * place, 0, 0);
+            o.transform.position = Place(place);
             return sample;
         }
     }

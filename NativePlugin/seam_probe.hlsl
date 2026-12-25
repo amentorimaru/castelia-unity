@@ -8,7 +8,21 @@ StructuredBuffer<CasteliaPatchState> states : register(t2);
 RWStructuredBuffer<float4> result : register(u0);
 cbuffer Constants : register(b0) { uint rational; }
 
-[RootSignature("RootConstants(num32BitConstants=1,b0),SRV(t0),SRV(t1),SRV(t2),UAV(u0)")]
+#define ROOT "RootConstants(num32BitConstants=1,b0),SRV(t0),SRV(t1),SRV(t2),UAV(u0)"
+
+// Every vertex of every rational piece divided 64 x 64: position and flags, then the normal.
+[RootSignature(ROOT)]
+[numthreads(1, 1, 1)]
+void Grid(uint3 id : SV_DispatchThreadID) {
+    float3 position, normal;
+    uint flags;
+    castelia_rational_surface_vertex(points, topology, id.x, 64, 64, id.y, id.z, position, normal, flags);
+    const uint at = 2 * (65 * (65 * id.x + id.y) + id.z);
+    result[at] = float4(position, flags);
+    result[at + 1] = float4(normal, 0);
+}
+
+[RootSignature(ROOT)]
 [numthreads(1, 1, 1)]
 void Probe(uint3 id : SV_DispatchThreadID) {
     const uint p = id.x, base = p * 261;

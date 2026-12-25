@@ -47,6 +47,21 @@ namespace Castelia.Samples
         internal virtual string EditedWeightHint => null;
         /// <summary>Whether single points can be dragged in the Game view.</summary>
         public virtual bool Editable => false;
+        /// <summary>Whether the sample has changes by hand that can be undone.</summary>
+        public virtual bool Undoable => Editable;
+        /// <summary>Waves have a row of their own in the panel.</summary>
+        internal virtual bool IsWave => false;
+        /// <summary>The sample itself, or the one of its settings that is chosen.</summary>
+        internal virtual CasteliaSample Active => this;
+        /// <summary>Choice between the settings of a sample. True when another one was chosen.</summary>
+        internal virtual bool Settings(DemoPanel ui) => false;
+        /// <summary>Whether to name degree, points and pieces of the input.</summary>
+        internal virtual bool ShowsInput => false;
+        /// <summary>Whether point i gets a marker. False for further points at the same place.</summary>
+        internal virtual bool Marked(int i) => true;
+        internal virtual float MarkerRadius => Editable ? 7 : 2;
+        /// <summary>The number of points in the details, or null for the length of the pool.</summary>
+        internal virtual string PointCount(bool english) => null;
         /// <summary>The point to begin with.</summary>
         public virtual int SuggestedPoint => -1;
         /// <summary>Whether the weight of the selected point can be changed.</summary>
