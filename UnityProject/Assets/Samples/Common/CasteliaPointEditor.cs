@@ -89,18 +89,20 @@ namespace Castelia.Samples
         }
 
         /// <summary>What is known about the selected point, and its weight where the sample is about weights.</summary>
-        public void Controls()
+        public void Controls() => Controls(new DemoPanel());
+
+        internal void Controls(DemoPanel ui)
         {
             var points = sample.Shape.EditablePoints;
             if (!sample.Editable || Selected < 0 || Selected >= points.Length) return;
-            GUILayout.Label($"選択中の点 {Selected}：位置 {points[Selected]:0.00}");
+            ui.Value($"{ui.T("制御点", "Point")}  {Selected}     {points[Selected]:0.00}");
             if (!sample.EditsWeight || sample.Shape.EditableWeights is not { } weights) return;
             float weight = weights[Selected];
-            GUILayout.Label($"引き寄せる強さ（重み）: {weight:0.00}");
+            ui.Value($"{ui.T("重み", "Weight")}   {weight:0.00}");
             float value = GUILayout.HorizontalSlider(weight, 0.01f, 10);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("1（標準）")) value = 1;
-            if (GUILayout.Button("6（強く引く）")) value = 6;
+            if (ui.Button("1")) value = 1;
+            if (ui.Button("6")) value = 6;
             GUILayout.EndHorizontal();
             if (value == weight) return;
             sample.BeginEdit();

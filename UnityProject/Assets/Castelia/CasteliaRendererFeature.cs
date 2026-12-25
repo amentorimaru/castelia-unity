@@ -198,7 +198,8 @@ namespace Castelia
                         builder.AllowPassCulling(false);
                         builder.SetRenderFunc(static (EventData d, UnsafeGraphContext c) => c.cmd.IssuePluginEventAndData(d.callback, d.id, d.token));
                     }
-                    using (var builder = graph.AddRasterRenderPass<EventData>("Castelia surfaces", out var data, surfaces))
+                    var drawTimer = CasteliaStatistics.TimerFor(view.measurement) ?? surfaces;
+                    using (var builder = graph.AddRasterRenderPass<EventData>("Castelia surfaces", out var data, drawTimer))
                     {
                         (data.callback, data.id) = CasteliaNative.Draw;
                         data.token = token;

@@ -9,8 +9,9 @@ namespace Castelia.Samples
     [RequireComponent(typeof(Camera))]
     public sealed class CasteliaDemo : MonoBehaviour
     {
-        const float InitialYaw = -30, InitialPitch = 30, Far = 40, PanelWidth = 360;
-        static readonly string[] pages = { "つくる", "技術を見る" };
+        const float InitialYaw = -30, InitialPitch = 30, Far = 40, PanelWidth = DemoPanel.Width;
+        static readonly string[] modesJa = { "通常", "分割数", "パッチ", "法線", "ゼブラ", "線画" };
+        static readonly string[] modesEn = { "Shaded", "Cells", "Patches", "Normals", "Zebra", "Wire" };
         static readonly string[] counts = { "1", "2", "4", "8", "16", "32", "64" };
         static readonly CasteliaDisplay[] displays =
             { CasteliaDisplay.Shaded, CasteliaDisplay.Subdivision, CasteliaDisplay.PatchId, CasteliaDisplay.Normal, CasteliaDisplay.Zebra, CasteliaDisplay.Wireframe };
@@ -29,7 +30,8 @@ namespace Castelia.Samples
         CasteliaDisplay display = CasteliaDisplay.Shaded;
         (CasteliaDisplay display, CasteliaNormals normals, bool nets, bool wire, CasteliaLod lod) editorSettings;
         CasteliaMeasurement measured;  // the same for the layout and the drawing of one frame
-        GUIStyle text, heading, background;
+        readonly DrawHistory history = new DrawHistory();
+        DemoPanel ui;
 
         CasteliaSample Sample => samples[current];
         // The one answer to what is drawn, for the renderer, the buttons and the legend.
@@ -61,6 +63,7 @@ namespace Castelia.Samples
             CasteliaRendering.Filter = null;
             (CasteliaRendering.Display, CasteliaRendering.Normals, CasteliaRendering.ShowControlNets, CasteliaRendering.ShowWireframe, CasteliaRendering.Lod) = editorSettings;
             CasteliaStatistics.SetTarget(null, null);
+            history.Clear();
         }
 
         void OnApplicationFocus(bool focus)
@@ -108,31 +111,35 @@ namespace Castelia.Samples
             CasteliaRendering.Display = Shown;
             Sample.Shape.Highlight = Shown == CasteliaDisplay.Influence ? editor.Selected : -1;
             CasteliaStatistics.SetTarget(measure && page == 1 ? Sample.Shape : null, view);
+            if (measure && page == 1) history.Update(Sample.Shape, CasteliaStatistics.Latest);
+            else history.Clear();
         }
 
         void OnGUI()
         {
-            if (text == null)
-            {
-                text = new GUIStyle(GUI.skin.label) { wordWrap = true };
-                heading = new GUIStyle(text) { fontStyle = FontStyle.Bold };
-                background = new GUIStyle { normal = { background = Texture2D.whiteTexture } };
-            }
+            ui ??= new DemoPanel();
             editor.Attach(Sample);
             var panel = new Rect(0, 0, PanelWidth, Screen.height);
             bool blocked = panel.Contains(Event.current.mousePosition);
             editor.OnGUI(view, showPoints, blocked);
             Navigate(blocked);
 
-            GUI.backgroundColor = new Color(0.10f, 0.11f, 0.13f, 1);  // opaque: nothing shines through the text
-            GUILayout.BeginArea(panel, background);
-            GUI.backgroundColor = Color.white;
+            ui.Header(panel);
+            // Keep the graphs in sight while scrolling to the LOD controls.
+            bool showChart = page == 1 && measure;
+            if (Event.current.type == EventType.Layout)
+                measured = showChart && fixedView == appliedView && CasteliaStatistics.Latest is { } m && m.Shape == Sample.Shape ? m : null;
+            float bottom = Screen.height - (showChart ? DrawHistory.Height : 0);
+            GUILayout.BeginArea(new Rect(16, 56, PanelWidth - 16, Mathf.Max(1, bottom - 56)));
             scroll = GUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
-            GUILayout.BeginVertical(GUILayout.Width(PanelWidth - 24));
+            GUILayout.BeginVertical(GUILayout.Width(DemoPanel.ContentWidth));
             Panel();
+            GUILayout.Space(12);
             GUILayout.EndVertical();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
+            if (showChart && Event.current.type == EventType.Repaint)
+                history.Draw(ui, measured, bottom);
         }
 
         // Dragging the background turns the camera. A drag that began on a point or in the panel never does.
@@ -172,117 +179,139 @@ namespace Castelia.Samples
 
         void Panel()
         {
-            GUILayout.Space(4);
-            if (CasteliaRendering.Problem is { } problem) GUILayout.Label(problem, text);
-            int chosen = GUILayout.SelectionGrid(current, System.Array.ConvertAll(samples, s => s.Title), 1);
-            if (chosen != current)
+            if (CasteliaRendering.Problem is { } problem)
+                ui.Hint(ui.T(problem, "Rendering unavailable. Check the Console, D3D12 and CasteliaUnity.dll."));
+
+            // Three editable shapes, then the two wave generators.
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < samples.Length; i++)
             {
-                current = chosen;
-                fixedView = null;
-                measured = null;
-                editor.Attach(Sample);
+                if (i == 3)
+                {
+                    GUILayout.EndHorizontal();
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label(ui.T("波面", "Waves"), GUILayout.Width(105));
+                }
+                if (ui.Button(samples[i].ButtonName(ui.English), i == current) && i != current)
+                {
+                    current = i;
+                    fixedView = null;
+                    measured = null;
+                    editor.Attach(Sample);
+                }
             }
-            page = GUILayout.Toolbar(page, pages, GUILayout.Height(28));
-            if (Sample.Shape.Error != null) GUILayout.Label("描画できません: " + Sample.Shape.Error, text);
+            GUILayout.EndHorizontal();
+            GUILayout.Space(10);
+            page = ui.Pair(page, ui.T("編集", "Edit"), ui.T("解析", "Inspect"));
+            if (Sample.Shape.Error != null)
+                ui.Hint(ui.T("描画エラー　", "Render error   ") + Sample.Shape.Error);
             if (page == 0) Make();
             else Inspect();
         }
 
         void CameraControls()
         {
-            GUILayout.Space(8);
-            GUILayout.Label("カメラ：背景をドラッグで回転、ホイールで距離", heading);
+            if (page == 0) ui.Section("カメラ", "Camera");
+            else GUILayout.Space(6);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("近景")) Approach(0.75f * Fit());
-            if (GUILayout.Button("遠景")) Approach(Far);
-            if (GUILayout.Button("カメラを戻す"))
+            if (ui.Button(ui.T("近景", "Near"))) Approach(0.75f * Fit());
+            if (ui.Button(ui.T("遠景", "Far"))) Approach(Far);
+            if (ui.Button(ui.T("全体", "Fit")))
             {
                 (yaw, pitch) = (InitialYaw, InitialPitch);
                 Approach(Fit());
             }
             GUILayout.EndHorizontal();
+            if (page == 0)
+                ui.Hint(ui.T("背景をドラッグで回転、ホイールでズーム", "Drag the background to orbit. Scroll to zoom."));
         }
 
         void Make()
         {
-            GUILayout.Label(Sample.Hint, text);
+            GUILayout.Space(9);
+            ui.Hint(Sample.Tip(ui.English));
             GUILayout.Space(4);
-            editor.Controls();
-            Sample.Controls();
+            editor.Controls(ui);
+            Sample.Controls(ui);
 
             GUILayout.BeginHorizontal();
             GUI.enabled = editor.CanUndo;
-            if (GUILayout.Button("ひとつ戻す")) editor.Undo();
+            if (ui.Button(ui.T("取消", "Undo"))) editor.Undo();
             GUI.enabled = true;
-            if (GUILayout.Button("初期形状に戻す")) editor.Restart();
-            GUILayout.EndHorizontal();
+            if (ui.Button(ui.T("初期化", "Reset"))) editor.Restart();
             Playback();
+            GUILayout.EndHorizontal();
+            PlaybackHint();
 
-            GUILayout.Space(8);
-            GUILayout.Label("表示", heading);
-            GUI.enabled = Sample.Editable;
-            showInfluence = GUILayout.Toggle(showInfluence, "選んだ点の影響範囲を色で見る");
-            GUI.enabled = true;
-            if (Shown == CasteliaDisplay.Influence) CasteliaLegend.Draw(Shown);
+            ui.Section("表示", "View");
+            if (Sample.Editable)
+            {
+                showInfluence = ui.Toggle("影響範囲", "Influence", showInfluence);
+                if (Shown == CasteliaDisplay.Influence) ui.Legend(Shown);
+            }
             Overlays();
-            Wireframe();
-            Occluder();
             CameraControls();
         }
 
         void Playback()
         {
-            if (Sample.Playing)
-            {
-                if (GUILayout.Button("動きを止める")) Sample.SetPlaying(false);
-                return;
-            }
-            if (GUILayout.Button("動かす")) Sample.SetPlaying(true);
-            if (Sample.Edited)
-                GUILayout.Label(Sample.OverwrittenByPlaying is { } lost ? $"動かすと{lost}は上書きされます。位置の変更は残ります。" : "動かすと、いまの形を中心に動きます。", text);
+            if (ui.Button(Sample.Playing ? ui.T("停止", "Pause") : ui.T("再生", "Play")))
+                Sample.SetPlaying(!Sample.Playing);
+        }
+
+        void PlaybackHint()
+        {
+            if (Sample.Playing || !Sample.Edited) return;
+            ui.Hint(Sample.OverwrittenByPlaying is { } lost
+                ? ui.T($"再生すると{lost}が変わります。位置は残ります。", Sample.EditedWeightHint)
+                : ui.T("編集した形から動きます。", "Animation starts from your edited shape."));
         }
 
         void Overlays()
         {
+            GUILayout.BeginHorizontal();
             GUI.enabled = Sample.Shape.EditablePoints != null;
-            showPoints = GUILayout.Toggle(showPoints, "制御点（青い丸。線画の頂点とは別のもの）");
-            CasteliaRendering.ShowControlNets = GUILayout.Toggle(CasteliaRendering.ShowControlNets, "制御網（点を結ぶ橙の線）");
+            if (ui.Button(ui.T("制御点", "Points"), GUI.enabled && showPoints)) showPoints = !showPoints;
+            if (ui.Button(ui.T("制御網", "Net"), GUI.enabled && CasteliaRendering.ShowControlNets))
+                CasteliaRendering.ShowControlNets = !CasteliaRendering.ShowControlNets;
             GUI.enabled = true;
+            CasteliaRendering.ShowWireframe = ui.Toggle("格子", "Grid", CasteliaRendering.ShowWireframe);
+            showOccluder = ui.Toggle("立方体", "Cube", showOccluder);
+            GUILayout.EndHorizontal();
         }
-
-        static void Wireframe() => CasteliaRendering.ShowWireframe = GUILayout.Toggle(CasteliaRendering.ShowWireframe, "線画（描画に使う分割）");
-        void Occluder() => showOccluder = GUILayout.Toggle(showOccluder, "通常の立方体を通して前後関係を見る");
 
         void Inspect()
         {
-            GUILayout.Label("法線の求め方（形と分割は変わりません）", heading);
-            CasteliaRendering.Normals = (CasteliaNormals)GUILayout.SelectionGrid((int)CasteliaRendering.Normals, CasteliaLegend.NormalsNames, 1);
-            GUILayout.Label("表示（Scene View と Game View の両方）", heading);
+            ui.Section("法線", "Normals");
+            CasteliaRendering.Normals = (CasteliaNormals)ui.Pair((int)CasteliaRendering.Normals,
+                ui.T("頂点補間", "Vertex"), ui.T("ピクセル", "Pixel"));
+            ui.Section("表示", "View");
             Displays();
-            if (!CasteliaLegend.ShowsNormals(Shown)) GUILayout.Label("この表示は法線の求め方では変わりません。", text);
-            CasteliaLegend.Draw(Shown);
-            Playback();
-            Wireframe();
-            Summary();
-            CameraControls();
+            if (!CasteliaLegend.ShowsNormals(Shown))
+                ui.Hint(ui.T("この表示では法線の切り替えは無効です。", "Normal settings have no effect in this view."));
+            ui.Legend(Shown);
             Overlays();
-            Occluder();
+            GUILayout.Space(6);
+            GUILayout.BeginHorizontal();
+            Playback();
+            measure = ui.Toggle("計測", "Stats", measure);
+            GUILayout.EndHorizontal();
+            PlaybackHint();
+            CameraControls();
 
-            GUILayout.Space(8);
             Subdivision();
-            if (Sample.ComparisonViews is { } views)
+            if (Sample.Views(ui.English) is { } views)
             {
-                GUILayout.Space(8);
-                GUILayout.Label("円筒の内外で比べる", heading);
-                GUILayout.Label("真円に戻して止め、決まった位置から見ます。編集は「ひとつ戻す」で戻せます。", text);
+                ui.Section("視点", "Viewpoints");
+                ui.Hint(ui.T("真円に戻して停止します。取消で編集を復元できます。", "Resets to a circle and pauses. Undo restores your edits."));
                 GUILayout.BeginHorizontal();
                 foreach (var (name, z) in views)
-                    if (GUILayout.Toggle(fixedView == z, name, GUI.skin.button) && fixedView != z)
+                    if (ui.Button(name, fixedView == z) && fixedView != z)
                     {
                         editor.Restart();
                         Sample.PrepareComparison();
                         fixedView = z;
-                        CasteliaStatistics.Invalidate();  // the shape is another one from here on
+                        CasteliaStatistics.Invalidate();
                         measured = null;
                     }
                 GUILayout.EndHorizontal();
@@ -290,14 +319,13 @@ namespace Castelia.Samples
             Details();
         }
 
-        // Any click counts, also on the display chosen last: it ends the display of the influence.
+        // A display click also ends the influence overlay.
         void Displays()
         {
             for (int i = 0; i < displays.Length; ++i)
             {
                 if (i % 3 == 0) GUILayout.BeginHorizontal();
-                bool on = Shown == displays[i];
-                if (GUILayout.Toggle(on, CasteliaLegend.DisplayNames[(int)displays[i]], GUI.skin.button, GUILayout.Width(PanelWidth / 3 - 11)) != on)
+                if (ui.Button((ui.English ? modesEn : modesJa)[i], Shown == displays[i]))
                     (display, showInfluence) = (displays[i], false);
                 if (i % 3 == 2 || i == displays.Length - 1) GUILayout.EndHorizontal();
             }
@@ -305,13 +333,14 @@ namespace Castelia.Samples
 
         void Subdivision()
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("分割（Scene View と Game View の両方）", heading);
-            if (GUILayout.Button("既定値", GUILayout.Width(60))) CasteliaRendering.Lod = CasteliaLod.Default;
-            GUILayout.EndHorizontal();
+            ui.Section("分割", "Subdivision");
             var lod = CasteliaRendering.Lod;
-            int mode = GUILayout.Toolbar(lod.IsFixed ? 1 : 0, new[] { "適応（GPU が決める）", "固定（全片同じ）" });
-            if (mode == 1)
+            GUILayout.BeginHorizontal();
+            if (ui.Button(ui.T("適応", "Adaptive"), !lod.IsFixed)) lod.SetAdaptive();
+            if (ui.Button(ui.T("固定", "Fixed"), lod.IsFixed)) lod.SetFixed(fixedU, fixedV);
+            if (ui.Button(ui.T("既定", "Default"))) lod = CasteliaLod.Default;
+            GUILayout.EndHorizontal();
+            if (lod.IsFixed)
             {
                 Count("U", ref fixedU);
                 Count("V", ref fixedV);
@@ -319,19 +348,17 @@ namespace Castelia.Samples
             }
             else
             {
-                lod.SetAdaptive();
-                GUILayout.Label($"画面上の誤差: {lod.Pixels:0.00} px");
+                ui.Value($"{ui.T("画面誤差", "Screen error")}   {lod.Pixels:0.00} px");
                 float pixels = Exponential(lod.Pixels, 0.1f, 16);
                 if (pixels != lod.Pixels) lod.Pixels = pixels;
-                bool normal = GUILayout.Toggle(lod.UsesNormal, $"法線の角度差（分割の判定用）: {lod.NormalDegrees:0.0}°");
+                bool normal = Criterion(ui.T("角度", "Angle"), lod.UsesNormal, $"{lod.NormalDegrees:0.0}°");
                 if (lod.UsesNormal)
                 {
                     float degrees = Exponential(lod.NormalDegrees, 0.5f, 60);
                     if (degrees != lod.NormalDegrees) lod.NormalDegrees = degrees;
                 }
-                bool depth = GUILayout.Toggle(lod.UsesDepth, lod.UsesDepth ? $"奥行きの差: {lod.Depth:0.00000}（形状の単位）" : "奥行きの差");
+                bool depth = Criterion(ui.T("深度", "Depth"), lod.UsesDepth, $"{lod.Depth:0.00000}");
                 float tolerance = lod.UsesDepth ? Exponential(lod.Depth, 0.00001f, 0.1f) : 0.001f;
-                // At least one of the two is required, so the last one cannot be switched off.
                 if (!normal && !depth) (normal, depth) = (lod.UsesNormal, lod.UsesDepth);
                 if (depth != lod.UsesDepth || normal != lod.UsesNormal || depth && tolerance != lod.Depth)
                     lod.SetCriterion(normal && depth ? CasteliaCriterion.NormalAndDepth : depth ? CasteliaCriterion.Depth : CasteliaCriterion.Normal, tolerance);
@@ -339,11 +366,21 @@ namespace Castelia.Samples
             if (!lod.Equals(CasteliaRendering.Lod)) CasteliaRendering.Lod = lod;
         }
 
-        static void Count(string axis, ref int count)
+        bool Criterion(string label, bool enabled, string value)
+        {
+            GUILayout.BeginHorizontal();
+            bool click = ui.Button(label, enabled, 110);
+            ui.Value(enabled ? value : "—");
+            GUILayout.EndHorizontal();
+            return click ? !enabled : enabled;
+        }
+
+        void Count(string axis, ref int count)
         {
             GUILayout.BeginHorizontal();
             GUILayout.Label(axis, GUILayout.Width(16));
-            count = 1 << GUILayout.SelectionGrid(Mathf.RoundToInt(Mathf.Log(count, 2)), counts, counts.Length);
+            for (int i = 0; i < counts.Length; ++i)
+                if (ui.Button(counts[i], count == (1 << i))) count = 1 << i;
             GUILayout.EndHorizontal();
         }
 
@@ -354,57 +391,57 @@ namespace Castelia.Samples
             return next == position ? value : Mathf.Exp(next);
         }
 
-        // Always two lines, so that nothing below jumps while a new result is awaited.
-        void Summary()
-        {
-            measure = GUILayout.Toggle(measure, "この形状を Game カメラで計測する（毎秒 約 6 回）");
-            if (!measure) return;
-            // Between a click and the next frame the statistics still belong to what was there before.
-            if (Event.current.type == EventType.Layout)
-                measured = fixedView == appliedView && CasteliaStatistics.Latest is { } m && m.Shape == Sample.Shape ? m : null;
-            GUILayout.Label(measured == null ? "計測中…\n" : measured.Patches == 0 ? "カメラの視野に対象がありません。\n" :
-                $"三角形 {measured.Triangles:N0}\n最大固定（64 × 64）の {measured.MaxTriangles:N0} に対して {measured.Reduction:0.0}% 減", heading);
-        }
-
         void Details()
         {
             var m = measured;
             if (!measure || m == null) return;
             GUILayout.Space(8);
-            showDetails = GUILayout.Toggle(showDetails, "計測の詳細");
+            showDetails = ui.Toggle("詳細", "Details", showDetails);
             if (!showDetails) return;
             var points = Sample.Shape.EditablePoints;
-            GUILayout.Label($"対象 Bézier {m.Patches} 片（分解後）、元の制御点 {(points != null ? points.Length + " 個" : "GPU 上のみ")}\n" +
-                            $"{m.Lod}、描画 {m.Width} × {m.Height}、フレーム {m.Frame}", text);
+            string count = points != null ? points.Length.ToString() : ui.T("GPU のみ", "GPU only");
+            ui.Value($"{ui.T("パッチ", "Patches")}  {m.Patches}    {ui.T("制御点", "Points")}  {count}");
+            ui.Hint($"{ui.Describe(m.Lod)}\n{m.Width} × {m.Height}    {ui.T("フレーム", "Frame")}  {m.Frame}");
             if (m.Patches == 0) return;
-            GUILayout.Label("三角形はクリップと遮蔽の前の数で、線画を重ねても増えません。処理時間の比ではありません。", text);
-            GUILayout.Label($"隣の片に合わせて増えた片: U {m.RaisedU}、V {m.RaisedV}\n" +
-                            $"近面 {m.Near}、上限でも未達 {m.Capped}、評価失敗 {m.RationalFailed}", text);
-            if (GUILayout.Button("計測値と条件をコピー（JSON）")) GUIUtility.systemCopyBuffer = m.ToJson();
-            showPieces = GUILayout.Toggle(showPieces, m.Patches > m.Pieces.Count ? $"片ごとの値（先頭 {m.Pieces.Count} 片）" : "片ごとの値");
+            ui.Hint(ui.T($"最大 {m.MaxTriangles:N0} 枚から {m.Reduction:0.0}% 削減",
+                $"{m.Reduction:0.0}% fewer than the maximum of {m.MaxTriangles:N0}"));
+            ui.Hint(ui.T("GPU 時間は曲面と線画の描画のみ。制御点の更新と分割計算は含みません。",
+                "GPU time includes surface drawing and any wire overlay. It excludes point updates and LOD."));
+            ui.Hint(ui.T("遮蔽やクリップ前の三角形数です。線画は含みません。",
+                "Triangle count before clipping and occlusion. The wire overlay is excluded."));
+            ui.Hint(ui.T($"隣接調整   U {m.RaisedU}   V {m.RaisedV}\n近面 {m.Near}   上限超過 {m.Capped}   評価失敗 {m.RationalFailed}",
+                $"Matched edges   U {m.RaisedU}   V {m.RaisedV}\nNear {m.Near}   Capped {m.Capped}   Failed {m.RationalFailed}"));
+            GUILayout.BeginHorizontal();
+            if (ui.Button("JSON")) GUIUtility.systemCopyBuffer = m.ToJson();
+            if (ui.Button("CSV")) GUIUtility.systemCopyBuffer = history.Csv();
+            showPieces = ui.Toggle("内訳", "Breakdown", showPieces);
+            GUILayout.EndHorizontal();
             if (showPieces) Pieces(m);
         }
 
         void Pieces(CasteliaMeasurement m)
         {
-            GUILayout.Label("ID：自身の要求 → 描画（理由）", text);
+            ui.Hint(ui.T($"ID   要求 → 描画    {m.Pieces.Count} / {m.Patches} 片",
+                $"ID   Requested → Drawn    {m.Pieces.Count} / {m.Patches} patches"));
             for (int i = 0; i < m.Pieces.Count; ++i)
             {
                 var p = m.Pieces[i];
-                string reason = m.Lod.IsFixed ? "固定" : "";
-                void Add(bool condition, string name) { if (condition) reason += (reason == "" ? "" : "・") + name; }
-                Add((p.flags & CasteliaPieceFlags.Near) != 0, "近面");
-                Add((p.flags & CasteliaPieceFlags.Capped) != 0, "上限でも未達");
-                Add((p.flags & CasteliaPieceFlags.RationalFailed) != 0, "評価失敗");
-                Add((p.flags & CasteliaPieceFlags.LinearU) != 0, "U は直線のため要求 1");
-                Add((p.flags & CasteliaPieceFlags.LinearV) != 0, "V は直線のため要求 1");
-                if (reason == "") reason = "通常";
-                Add(p.sizeU > p.requestU, "U は隣に合わせた");
-                Add(p.sizeV > p.requestV, "V は隣に合わせた");
-                string error = m.HasErrors(p) ? $"、誤差 {p.pixels:0.00} px" : "";
-                GUILayout.Label($"{i}：{p.requestU}×{p.requestV} → {p.sizeU}×{p.sizeV}（{reason}{error}）", text);
+                string reason = m.Lod.IsFixed ? ui.T("固定", "Fixed") : "";
+                void Add(bool condition, string name) { if (condition) reason += (reason == "" ? "" : " · ") + name; }
+                Add((p.flags & CasteliaPieceFlags.Near) != 0, ui.T("近面", "Near"));
+                Add((p.flags & CasteliaPieceFlags.Capped) != 0, ui.T("上限超過", "Capped"));
+                Add((p.flags & CasteliaPieceFlags.RationalFailed) != 0, ui.T("評価失敗", "Failed"));
+                Add((p.flags & CasteliaPieceFlags.LinearU) != 0, ui.T("直線 U=1", "Linear U=1"));
+                Add((p.flags & CasteliaPieceFlags.LinearV) != 0, ui.T("直線 V=1", "Linear V=1"));
+                if (reason == "") reason = ui.T("通常", "Regular");
+                Add(p.sizeU > p.requestU, ui.T("U 調整", "Matched U"));
+                Add(p.sizeV > p.requestV, ui.T("V 調整", "Matched V"));
+                string error = m.HasErrors(p) ? $" · {p.pixels:0.00} px" : "";
+                ui.Value($"{i}     {p.requestU}×{p.requestV} → {p.sizeU}×{p.sizeV}");
+                ui.Hint(reason + error);
             }
-            GUILayout.Label("近面 = 制御網の一部がカメラの near より手前。面が実際に交差するとは限りません。", text);
+            ui.Hint(ui.T("近面は制御網で判定します。曲面が交差するとは限りません。",
+                "Near checks the control net. The surface may not cross the near plane."));
         }
     }
 }

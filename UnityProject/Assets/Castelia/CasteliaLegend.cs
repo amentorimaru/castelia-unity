@@ -49,14 +49,7 @@ namespace Castelia
             {
                 case CasteliaDisplay.Subdivision:
                     GUILayout.Label("色 = Bézier 1 片あたりの格子数 nu × nv（三角形はその 2 倍）");
-                    var row = GUILayoutUtility.GetRect(260, 30);
-                    float width = row.width / 13;
-                    for (int level = 0; level <= 12; ++level)
-                    {
-                        var cell = new Rect(row.x + level * width, row.y, width + 1, 12);
-                        Swatch(cell, Ramp(level));
-                        if (level % 3 == 0) GUI.Label(new Rect(cell.x, row.y + 11, 60, 20), (1 << level).ToString());
-                    }
+                    DrawScale(display);
                     break;
                 case CasteliaDisplay.Normal:
                     GUILayout.Label("RGB = ワールド法線の XYZ（-1〜1 を 0〜1 に変換）\n黒 = 法線なし、マゼンタ = ピクセルで計算できず補間で代用");
@@ -69,6 +62,27 @@ namespace Castelia
                     break;
                 case CasteliaDisplay.Influence:
                     GUILayout.Label("色 = 選択点を動かしたとき、面がついてくる割合");
+                    DrawScale(display);
+                    break;
+            }
+        }
+
+        internal static void DrawScale(CasteliaDisplay display)
+        {
+            switch (display)
+            {
+                case CasteliaDisplay.Subdivision:
+                    var row = GUILayoutUtility.GetRect(260, 30);
+                    float width = row.width / 13;
+                    for (int level = 0; level <= 12; ++level)
+                    {
+                        var cell = new Rect(row.x + level * width, row.y, width + 1, 12);
+                        Swatch(cell, Ramp(level));
+                        if (level % 3 == 0)
+                            GUI.Label(new Rect(Mathf.Min(cell.x, row.xMax - 34), row.y + 11, 34, 20), (1 << level).ToString());
+                    }
+                    break;
+                case CasteliaDisplay.Influence:
                     var bar = GUILayoutUtility.GetRect(260, 30);
                     for (int i = 0; i < 40; ++i)
                         Swatch(new Rect(bar.x + i * bar.width / 40, bar.y, bar.width / 40 + 1, 12), Influence(i / 39f * (i / 39f)));

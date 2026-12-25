@@ -10,11 +10,14 @@ namespace Castelia.Samples
         [SerializeField] float largest = 6;
         CasteliaPatch patch;
 
-        public override string Hint =>
-            "点を選び、位置はそのままで「引き寄せる強さ（重み）」を変えてみてください。1 より大きいと面がその点に近づき、1 に戻すと元の形に戻ります。";
+        internal override string ButtonName(bool english) => "NURBS";
+        internal override string Tip(bool english) => english
+            ? "Select a point. Increase its weight to pull the surface closer."
+            : "点を選び、重みを上げると面が近づきます。";
         public override bool Editable => true;
         public override int SuggestedPoint => Point;
         public override bool EditsWeight => true;
+        internal override string EditedWeightHint => "Playing changes the weight at row 1, column 1. Positions stay fixed.";
         public override string OverwrittenByPlaying => "点 (1, 1) の重み";
 
         protected override void Awake()

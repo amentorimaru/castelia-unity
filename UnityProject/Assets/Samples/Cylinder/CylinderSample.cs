@@ -13,13 +13,20 @@ namespace Castelia.Samples
         CasteliaPatchNet net;
         CasteliaPatchNet Net => net ? net : net = GetComponent<CasteliaPatchNet>();
 
-        public override string Hint =>
-            "縦の継ぎ目にある点をつまんで動かしてみてください。隣り合う 2 枚が一緒に変わり、継ぎ目は開きません（滑らかさまでは保証しません）。";
+        internal override string ButtonName(bool english) => english ? "Cylinder" : "円筒";
+        internal override string Tip(bool english) => english
+            ? "Drag a seam point to move both patches."
+            : "継ぎ目の点を動かすと、隣の面も動きます。";
         public override bool Editable => true;
         public override int SuggestedPoint => 13;  // on a seam, facing the camera of the demo
         public override string OverwrittenByPlaying => "円弧の中央の重み";
+        internal override string EditedWeightHint => "Playing changes arc weights. Point positions stay fixed.";
         // The distances of the measurements that the SDK is compared with.
-        public override (string name, float z)[] ComparisonViews => new[] { ("外側", 2f), ("面の近く", 0.88f), ("内側", 0.4f), ("中心", 0f) };
+        internal override (string name, float z)[] Views(bool english) => new[]
+        {
+            (english ? "Outside" : "外側", 2f), (english ? "Surface" : "表面付近", 0.88f),
+            (english ? "Inside" : "内側", 0.4f), (english ? "Center" : "中心", 0f)
+        };
 
         // The circle of Build(), not the possibly edited shape of the scene.
         public override void PrepareComparison()
@@ -53,10 +60,12 @@ namespace Castelia.Samples
 
         protected override void Apply(float time) => SetWeight(Mathf.Lerp(circle, 1, 0.5f - 0.5f * Mathf.Cos(1.5f * time)));
 
-        public override void Controls()
+        public override void Controls() => Controls(new DemoPanel());
+
+        internal override void Controls(DemoPanel ui)
         {
             float weight = Net.Weights[2];
-            GUILayout.Label($"円弧の中央の重み: {weight:0.000}（√2/2 = {circle:0.000} で真円）");
+            ui.Value($"{ui.T("円弧の重み", "Arc weight")}   {weight:0.000}     {ui.T("真円", "Circle")}   √2/2");
             float edited = GUILayout.HorizontalSlider(weight, 0.1f, 3);
             if (edited == weight) return;
             BeginEdit();

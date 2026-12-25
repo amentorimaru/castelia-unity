@@ -36,12 +36,14 @@ ctest --test-dir build/surface -C Release --output-on-failure
 
 ## 操作
 
-`Castelia > Open Demo Scene` を開く。
+`Castelia > Open Demo Scene` を開いて再生する。Game View のパネル右上で **JA / EN** を選ぶ。初回は英語で、選んだ言語は次回も使われる。切り替えても編集内容、視点、再生状態、分割設定は変わらない。Inspector は従来の表示を使う。
+
+Open `Castelia > Open Demo Scene` and press Play. Choose **EN** or **JA** at the top right of the panel. Use **Edit** to drag points and **Inspect** to compare shading and subdivision. Drag the background to orbit and scroll to zoom.
 
 | 場所 | 操作 |
 |---|---|
-| Game View「つくる」 | 制御点をつかんでドラッグ（押した瞬間の形で止まる）、重みの変更、ひとつ戻す、初期形状に戻す、選んだ点の影響範囲の表示 |
-| Game View「技術を見る」 | 法線の求め方の切り替え、表示（ゼブラなど）、分割の設定（適応／固定、許容差）、三角形数と片ごとの分割数、円筒の内外の比較、計測値のコピー |
+| Game View「編集 / Edit」 | 制御点をつかんでドラッグ（押した瞬間の形で止まる）、重みの変更、取消、初期化、選んだ点の影響範囲の表示 |
+| Game View「解析 / Inspect」 | 法線の切り替え、表示（ゼブラなど）、分割の設定（適応／固定、許容差）、三角形数と片ごとの分割数、円筒の内外の比較、計測値のコピー |
 | Game View 共通 | サンプルの選択、再生・停止、制御点・制御網・線画・立方体の表示。背景のドラッグで回転、ホイールで距離 |
 | Scene View | 形状を選択して制御点をドラッグ。共有点は両側のパッチに反映される |
 | Inspector | 点の選択（U・V）、位置と重みの数値編集、位置と重みの個別リセット、表示の切り替え、プレビュー |
@@ -52,7 +54,7 @@ Game View の直接編集は最初の 3 例が対象。Play 中の変更は Scen
 
 ### 光沢を見比べる
 
-「技術を見る」の「法線の求め方」を、動きを止めてから切り替える。頂点の位置、分割、三角形数、深度はどちらでも同じで、陰影に使う法線だけが変わる。
+「解析 / Inspect」で動きを止め、法線を「頂点補間 / Vertex」と「ピクセル / Pixel」で切り替える。頂点の位置、分割、三角形数、深度はどちらでも同じで、陰影に使う法線だけが変わる。
 
 - **頂点で計算して補間**（比較用、`CasteliaNormals.Interpolated`）：頂点で曲面を微分した法線を三角形の中で補間する
 - **ピクセルごとに曲面から計算**（既定、`CasteliaNormals.PerPixel`）：ピクセルの局所 (u, v) で Bézier 片の偏微分を評価する。NURBS は分解後の片を使う
@@ -61,9 +63,21 @@ Game View の直接編集は最初の 3 例が対象。Play 中の変更は Scen
 
 ピクセルごとの計算でも、輪郭、深度、(u, v) は三角形のままなので、分割の影響は残る。粗い分割では、曲面の裏側に当たる法線が輪郭の内側に細く出ることがある。折れ目は両側の法線を保つ。分割の判定に使う「法線の角度差」はこの選択と無関係で、表示の誤差の保証値でもない。
 
+### 波面と描画時間
+
+Waves の CPU / GPU は制御点の更新場所を示す。CPU 版は C# で 361 点を計算し、6×6 片へ渡す。GPU 版は C# から Compute Shader を起動し、16×16 片の制御点を GPU 上で更新する。分割と曲面の描画は両方とも GPU が行う。波形と片数が異なるため、両者の描画時間から制御点を更新する速さは比較できない。
+
+「解析 / Inspect」で「計測 / Stats」を有効にすると、パネル下に直近 10 秒の三角形数と GPU 描画時間を表示する。縦軸は左右それぞれゼロから区間最大値まで。横軸は左が過去、右が最新。「詳細 / Details」の JSON は最新の計測結果、CSV は履歴をクリップボードにコピーする。サンプル切り替え・計測終了で履歴を消去する。
+
+GPU 時間は対象の Game カメラで、その形状だけを描いたラスターパスを Unity の GPU マーカーで計測した値。格子の重ね描きは含む。波の生成、LOD 計算、制御網、UI、他のカメラは対象外。フレーム全体の時間や入力遅延とは異なる。GPU 時間を取得できない標本は画面で「—」、JSON で null、CSV で空欄にする。
+
+In **Inspect**, turn on **Stats** to see the last 10 seconds of triangle counts and surface draw times. Each graph scales independently. **Details** lets you copy one sample as **JSON** or the history as **CSV**. The GPU timer covers the surface raster pass, including the wire overlay. It excludes control point updates and LOD computation.
+
 ### 分割の設定と計測
 
 `CasteliaRendering.Lod` が SDK の `SurfaceFrameOptions` に対応し、Scene View、Game View、Inspector のプレビューすべてに効く。既定は適応（画面 1 px、法線 10°）。
+
+遠景でも法線の角度差と共有辺の分割調整で三角形が残る。法線角の判定は描画時の Vertex / Pixel の選択から独立している。全片を描く場合、1×1 分割でも各片 2 三角形が必要で、CPU 波の下限は 72 枚、GPU 波は 512 枚。比較するには波を停止して「遠景 / Far」で「角度 / Angle」の許容値を変える。
 
 `CasteliaStatistics.SetTarget(shape, camera)` で 1 形状・1 カメラを毎秒約 6 回計測し、`Latest` で受け取る。GPU が集計した値だけを数フレーム後に読むため、描画は待たない。対象を指定しなければ、集計もコピーもしない。三角形数は対象の全片の 2 × nu × nv の和で、クリップと遮蔽の前の値。線画を重ねても増えない。結果は、そのフレームの制御点・重み・行列・表示の設定を複製して持つ（64 点以下の形状。それ以外は省いた理由を記す）。視点を瞬時に移したときは `CasteliaStatistics.Invalidate()` で古い結果を捨てる。
 

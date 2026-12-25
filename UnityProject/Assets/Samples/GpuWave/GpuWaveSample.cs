@@ -13,8 +13,10 @@ namespace Castelia.Samples
 
         CasteliaGpuPatches Patches => patches ? patches : patches = GetComponent<CasteliaGpuPatches>();
 
-        public override string Hint =>
-            "制御点は GPU 上だけにあり、Compute Shader が動かしています。CPU へ読み戻さないため、点の表示と編集は対象外です。近景と遠景で分割数を比べてください。";
+        internal override string ButtonName(bool english) => "GPU";
+        internal override string Tip(bool english) => english
+            ? "A compute shader updates the points. The GPU subdivides and draws 256 patches. Points stay on the GPU."
+            : "Compute Shader が制御点を更新。GPU が 256 片を分割・描画します。制御点の表示と編集はできません。";
 
         /// <summary>Called once when the Prefab is made.</summary>
         public void Build(ComputeShader compute)

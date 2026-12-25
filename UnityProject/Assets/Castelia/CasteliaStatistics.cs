@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Castelia
 {
@@ -50,6 +51,13 @@ namespace Castelia
         /// <summary>Counts the requests of this session. The larger one is the newer frame.</summary>
         public int Request { get; internal set; }
         public int Frame { get; internal set; }
+        /// <summary>Time of submission, in seconds since startup.</summary>
+        public double SubmittedAt { get; internal set; }
+        /// <summary>GPU time of the surface raster pass for this submission, including a wire overlay if enabled.
+        /// Null when timing is unavailable or the pass also contains other shapes.</summary>
+        public float? DrawGpuMs { get; internal set; }
+        internal bool CountsReady;
+        internal ProfilingSampler Timer;
         public CasteliaDisplay Display { get; internal set; }
         public CasteliaNormals Normals { get; internal set; }
         public bool Wireframe { get; internal set; }
@@ -116,6 +124,7 @@ namespace Castelia
             Field("camera", Text(CameraName));
             Field("request", Request.ToString());
             Field("frame", Frame.ToString());
+            Field("drawGpuMs", DrawGpuMs is float ms ? Number(ms) : "null");
             Field("display", Text(Display.ToString()));
             Field("normals", Text(Normals.ToString()));
             Field("wireframe", Wireframe ? "true" : "false");
@@ -170,6 +179,74 @@ namespace Castelia
         static int lastId, generation;
         static float requested = float.NegativeInfinity;
 
+        // Only the sampled draw uses its marker. A shared marker would also include Scene View and other frames.
+        // Rotate markers so delayed GPU results cannot normally meet the next request, even after a camera jump.
+        static readonly ProfilingSampler[] timers = new ProfilingSampler[8];
+        static readonly int[] started = new int[timers.Length];
+        const int TimingTimeoutFrames = 12;
+
+        internal static ProfilingSampler TimerFor(int id) =>
+            id != 0 && pending.TryGetValue(id, out var request) ? request.Timer : null;
+
+        static void StartTimer(CasteliaMeasurement request)
+        {
+            int i = request.Request % timers.Length;
+            int elapsed = request.Frame - started[i];
+            // Frame numbers can restart when entering Play with domain reload disabled.
+            if (timers[i] != null && elapsed >= 0 && elapsed <= TimingTimeoutFrames) return;
+            started[i] = request.Frame;
+            request.Timer = timers[i] ??= new ProfilingSampler($"Castelia sampled draw {i}");
+            request.Timer.enableRecording = true;
+        }
+
+        static void ClearPending()
+        {
+            foreach (var request in pending.Values)
+                if (request.Timer != null) request.Timer.enableRecording = false;
+            pending.Clear();
+        }
+
+        // The GPU counters and Unity's timer can become available in either order. Never wait on the GPU or
+        // substitute a later frame's time. Publish a result only once, so a copied measurement stays immutable.
+        static void CollectResults()
+        {
+            while (CasteliaNative.TakeMeasurement(out var m))
+            {
+                if (!pending.TryGetValue(m.id, out var result)) continue;
+                result.Patches = m.patches;
+                result.Triangles = m.triangles;
+                (result.RaisedU, result.RaisedV) = (m.raisedU, m.raisedV);
+                (result.Near, result.Capped, result.RationalFailed) = (m.nearby, m.capped, m.failed);
+                result.Pieces = new ArraySegment<CasteliaPiece>(m.pieces, 0, m.listed);
+                result.CountsReady = true;
+            }
+            while (pending.Count > 0)
+            {
+                CasteliaMeasurement finished = null;
+                foreach (var result in pending.Values)
+                {
+                    int age = Time.frameCount - result.Frame;
+                    if (result.Timer is { } timer && age > 0)
+                    {
+                        float ms = timer.gpuElapsedTime;
+                        if (timer.gpuSampleCount == 1 && ms > 0 && float.IsFinite(ms))
+                            result.DrawGpuMs = ms;
+                        if (!result.DrawGpuMs.HasValue && age < TimingTimeoutFrames) continue;
+                        timer.enableRecording = false;
+                        result.Timer = null;
+                    }
+                    if (result.Timer == null && result.CountsReady)
+                    {
+                        finished = result;
+                        break;
+                    }
+                }
+                if (finished == null) break;
+                pending.Remove(finished.Request);
+                if (latest == null || latest.Request < finished.Request) latest = finished;
+            }
+        }
+
         /// <summary>Starts measuring, or stops with null. Results of another shape or camera are dropped.</summary>
         public static void SetTarget(CasteliaShape newShape, Camera newCamera)
         {
@@ -189,7 +266,7 @@ namespace Castelia
         /// </summary>
         public static void Invalidate()
         {
-            pending.Clear();
+            ClearPending();
             latest = null;
             requested = float.NegativeInfinity;
         }
@@ -203,27 +280,19 @@ namespace Castelia
                 (generation, lod) = (CasteliaNative.Generation, view.lod);
                 Invalidate();
             }
-            while (CasteliaNative.TakeMeasurement(out var m))
-            {
-                if (!pending.Remove(m.id, out var result)) continue;  // invalidated meanwhile
-                result.Patches = m.patches;
-                result.Triangles = m.triangles;
-                (result.RaisedU, result.RaisedV) = (m.raisedU, m.raisedV);
-                (result.Near, result.Capped, result.RationalFailed) = (m.nearby, m.capped, m.failed);
-                result.Pieces = new ArraySegment<CasteliaPiece>(m.pieces, 0, m.listed);
-                if (latest == null || latest.Request < result.Request) latest = result;
-            }
+            CollectResults();
             float now = Time.realtimeSinceStartup;
             if (now - requested < Interval) return;
             if (pending.Count >= 3)
             {
-                if (now - requested > Timeout) pending.Clear();  // events that Unity never executed
+                if (now - requested > Timeout) ClearPending();  // events that Unity never executed
                 return;
             }
             requested = now;
             var next = new CasteliaMeasurement
             {
                 Shape = shape, ShapeName = shape.name, CameraName = camera.name, Request = ++lastId, Frame = Time.frameCount,
+                SubmittedAt = Time.realtimeSinceStartupAsDouble,
                 Display = CasteliaRendering.Display, Normals = CasteliaRendering.Normals, Wireframe = CasteliaRendering.ShowWireframe, Lod = view.lod,
                 Width = (int)view.width, Height = (int)view.height, NearPlane = view.nearPlane,
                 World = shape.transform.localToWorldMatrix, View = view.view, Projection = view.projection
@@ -231,12 +300,13 @@ namespace Castelia
             next.Capture(shape);
             if (!visible.Exists(v => v.shape == shape))
             {
-                pending.Clear();
+                ClearPending();
                 latest = next;  // zero patches
                 return;
             }
             view.measuredShape = shape.Handle;
             view.measurement = lastId;
+            if (visible.Count == 1) StartTimer(next);
             pending.Add(lastId, next);
         }
     }

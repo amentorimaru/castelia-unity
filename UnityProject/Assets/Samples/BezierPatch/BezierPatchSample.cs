@@ -11,8 +11,10 @@ namespace Castelia.Samples
         CasteliaPatch patch;
         Vector3[] resting;
 
-        public override string Hint =>
-            "光っている内側の点をつまんで、上に引いてみてください。次に角の点を動かして比べます。角の点は面に接し、内側の点は離れた位置から面を引きます。";
+        internal override string ButtonName(bool english) => "Bézier";
+        internal override string Tip(bool english) => english
+            ? "Drag the glowing point, then try a corner."
+            : "光る点をドラッグして、角の点と比べてみましょう。";
         public override bool Editable => true;
         public override int SuggestedPoint => 5;
 

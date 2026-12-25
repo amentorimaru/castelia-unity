@@ -41,7 +41,10 @@ namespace Castelia.Samples
         public CasteliaShape Shape => shape ? shape : shape = GetComponent<CasteliaShape>();
 
         /// <summary>What to try next in the Game view, in one or two sentences.</summary>
-        public virtual string Hint => instructions;
+        public virtual string Hint => Tip(false);
+        internal virtual string ButtonName(bool english) => Title;
+        internal virtual string Tip(bool english) => Instructions;
+        internal virtual string EditedWeightHint => null;
         /// <summary>Whether single points can be dragged in the Game view.</summary>
         public virtual bool Editable => false;
         /// <summary>The point to begin with.</summary>
@@ -51,7 +54,8 @@ namespace Castelia.Samples
         /// <summary>What playing does to a shape edited by hand, or null when it keeps the edits.</summary>
         public virtual string OverwrittenByPlaying => null;
         /// <summary>Camera positions in the space of the sample, looking along -z, to compare subdivisions.</summary>
-        public virtual (string name, float z)[] ComparisonViews => null;
+        public virtual (string name, float z)[] ComparisonViews => Views(false);
+        internal virtual (string name, float z)[] Views(bool english) => null;
 
         /// <summary>True from a manual change until the sample is played or restarted.</summary>
         public bool Edited { get; internal set; }
@@ -114,5 +118,6 @@ namespace Castelia.Samples
         public virtual void PrepareComparison() { }
         /// <summary>Extra IMGUI controls of this sample.</summary>
         public virtual void Controls() { }
+        internal virtual void Controls(DemoPanel ui) => Controls();
     }
 }
