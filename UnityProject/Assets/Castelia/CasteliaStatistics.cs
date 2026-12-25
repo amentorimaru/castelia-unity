@@ -16,7 +16,10 @@ namespace Castelia
         Near = 1,
         /// <summary>The tolerance is not met with the largest count.</summary>
         Capped = 2,
-        RationalFailed = 4
+        RationalFailed = 4,
+        /// <summary>The surface is straight along this axis, so one segment was requested. Only from SDK versions after 7a38e7a.</summary>
+        LinearU = 8,
+        LinearV = 16
     }
 
     /// <summary>What the GPU decided for one Bezier piece.</summary>

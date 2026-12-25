@@ -381,6 +381,8 @@ namespace Castelia.Samples
                 Add((p.flags & CasteliaPieceFlags.Near) != 0, "近面");
                 Add((p.flags & CasteliaPieceFlags.Capped) != 0, "上限でも未達");
                 Add((p.flags & CasteliaPieceFlags.RationalFailed) != 0, "評価失敗");
+                Add((p.flags & CasteliaPieceFlags.LinearU) != 0, "U は直線のため要求 1");
+                Add((p.flags & CasteliaPieceFlags.LinearV) != 0, "V は直線のため要求 1");
                 if (reason == "") reason = "通常";
                 Add(p.sizeU > p.requestU, "U は隣に合わせた");
                 Add(p.sizeV > p.requestV, "V は隣に合わせた");

@@ -657,25 +657,48 @@ void run(Gpu& gpu) {
         expect(gpu.renderer.take_measurements(gpu.serial).empty(), "Nothing is measured without a request");
     }
 
-    // The conditions that the SDK team measured with 7a38e7a (unity-lod-result.md): 1280 x 720, 60 degrees, looking along -z.
+    // The conditions that the SDK team measured (unity-lod-result.md): 1280 x 720, 60 degrees, looking along -z.
     {
         const Shape s = cylinder();
-        for (auto [z, triangles] : {std::pair{2.f, 128u}, {0.88f, 20480u}, {0.4f, 24576u}, {0.f, 32768u}}) {
+#ifdef CASTELIA_LINEAR_AXES
+        const std::tuple<float, uint32_t, uint32_t> cases[] = {{2.f, 128, 0}, {0.88f, 320, 18}, {0.4f, 384, 17}, {0.f, 512, 17}};
+#else
+        const std::tuple<float, uint32_t, uint32_t> cases[] = {{2.f, 128, 0}, {0.88f, 20480, 2}, {0.4f, 24576, 1}, {0.f, 32768, 1}};
+#endif
+        auto seen = [&](const Shape& shape, float z, int fixed) {
             const float focal = std::sqrt(3.f), zn = 0.05f, zf = 100;
             View v = scene;
             v.view = place(0, 0, -z);
             v.projection = matrix({focal * 720 / 1280, 0, 0, 0, 0, focal, 0, 0, 0, 0, zf / (zn - zf), zn * zf / (zn - zf), 0, 0, -1, 0});
             v.reversedZ = 0;
             v.width = 1280; v.height = 720;
-            const auto m = measure(gpu, v, s, 1).data;
+            v.lod.fixedU = v.lod.fixedV = fixed;
+            const auto m = measure(gpu, v, shape, 1).data;
             std::printf("      cylinder z=%.2f T=%u", z, m.triangles);
             for (int p = 0; p < 4; ++p) {
                 const auto& q = m.pieces[p];
                 std::printf("  %ux%u>%ux%u f%u", q.request[0], q.request[1], q.size[0], q.size[1], q.flags);
             }
             std::puts("");
-            expect(m.patches == 4 && m.triangles == triangles, "Cylinder seen from z = " + std::to_string(z) + " equals the SDK measurement");
+            return m;
+        };
+        for (const auto& [z, triangles, flags] : cases) {
+            const auto m = seen(s, z, 0);
+            uint32_t sum = 0;
+            for (int p = 0; p < 4; ++p) sum += 2 * m.pieces[p].size[0] * m.pieces[p].size[1];
+            expect(m.patches == 4 && m.triangles == triangles && sum == triangles && m.pieces[0].flags == flags,
+                   "Cylinder seen from z = " + std::to_string(z) + " equals the SDK measurement");
         }
+        // Fixed counts are not reduced along the straight axis.
+        for (int fixed : {8, 64}) expect(seen(s, 0, fixed).triangles == uint32_t(8 * fixed * fixed), "Cylinder with fixed counts: " + std::to_string(fixed));
+        // A moved inner point bends piece 0 along v. It needs its segments again, and its neighbours follow along the seams.
+        Shape bent = s;
+        bent.points[3 * 3] += 0.2f;
+        bent.points[3 * 3 + 1] += 0.3f;
+        bent.update();
+        const auto m = seen(bent, 0, 0);
+        const uint32_t linearV = 16;
+        expect(!(m.pieces[0].flags & linearV) && m.pieces[0].request[1] == 64 && m.pieces[1].size[1] == 64 && m.triangles > 512, "A bent cylinder is divided along v");
     }
 
     // Influence values go through the same decomposition: moving point k by d moves the surface by d * influence.

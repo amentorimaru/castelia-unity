@@ -41,8 +41,20 @@ if(CASTELIA_UNITY_PLUGIN)
     target_include_directories(CasteliaUnity PRIVATE "${api}")
     target_link_libraries(CasteliaUnity PRIVATE surface)
     # Recorded with measurements, so that results of different SDK versions are not mixed up.
-    execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../external/castelia-geometry"
+    # Asked where the linked SDK is installed, which is inside its own repository (build.cmake).
+    execute_process(COMMAND git rev-parse --show-toplevel HEAD WORKING_DIRECTORY "${castelia_DIR}"
         OUTPUT_VARIABLE sdk_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    string(REPLACE "\n" ";" sdk_commit "${sdk_commit}")
+    list(LENGTH sdk_commit parts)
+    set(sdk_root "")
+    if(parts EQUAL 2)
+        list(GET sdk_commit 0 sdk_root)
+        list(GET sdk_commit 1 sdk_commit)
+    endif()
+    if(NOT EXISTS "${sdk_root}/src/renderer/include/castelia")
+        set(sdk_commit "")
+    endif()
+    message(STATUS "Castelia SDK commit: ${sdk_commit}")
     target_compile_definitions(CasteliaUnity PRIVATE "CASTELIA_SDK_COMMIT=\"${sdk_commit}\"")
     install(TARGETS CasteliaUnity RUNTIME DESTINATION .)
 endif()
@@ -61,6 +73,11 @@ if(BUILD_TESTING)
     add_executable(surface_test test.cpp test_host.hpp "${wave_header}" "${probe_header}")
     target_include_directories(surface_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(surface_test PRIVATE surface)
+    # Versions that report straight axes request one segment along them.
+    file(STRINGS "${castelia_SURFACE_HLSL}" linear_axes REGEX "CASTELIA_LOD_LINEAR_U")
+    if(linear_axes)
+        target_compile_definitions(surface_test PRIVATE CASTELIA_LINEAR_AXES)
+    endif()
     add_test(NAME d3d12_surface COMMAND surface_test)
     if(CASTELIA_UNITY_PLUGIN)
         # Runs plugin.cpp against a stand-in for Unity's plugin interfaces.
