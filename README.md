@@ -1,36 +1,114 @@
 # castelia-unity
 
-[Castelia Geometry v0.1.0](https://github.com/amentorimaru/castelia-geometry/tree/v0.1.0) の D3D12 ネイティブプラグイン。双三次 Bézier パッチ 1 枚の制御点を Scene View で編集し、Inspector に曲面を描画する試作。
+[Castelia Geometry 7a38e7a](https://github.com/amentorimaru/castelia-geometry/tree/7a38e7a) の曲面を Unity の Scene View と Game View に描く技術デモ。制御点をつかむ、重みを変える、カメラを寄せる、再生する、という操作と、曲面・分割の変化の関係を見せる。
 
-方式 C（共有格子）を使用する。分割数の決定と間接描画は GPU 上で行う。CPU は制御点を渡し、描画数を読み戻さない。
+制御データは CPU（C#）または GPU（Compute Shader）で作る。分割数の決定、共有辺の調整、曲面評価、間接描画は GPU が行い、描画のための読み戻しはしない。
 
-## ビルド
+> **検証状況**：Windows 版 Unity 6000.0.62f1、D3D12、RTX 4070 Ti SUPER で描画、操作、保存を確認済み。詳細は[検証範囲](#検証範囲)。
 
-Windows x64、Visual Studio 2022（C++23）、CMake 3.21 以降、Windows SDK の DXC、WaveOps 対応 GPU が必要。Unity Editor を閉じて実行する。
+## 必要な環境
+
+Windows x64、Unity 6000.0.62f1、URP 17（同版 Editor の同梱は 17.0.4）、D3D12、WaveOps 対応 GPU。ビルドには Visual Studio 2022（C++23）、CMake 3.21 以降、Windows SDK の DXC を使う。
+
+## ビルドと起動
+
+Unity を閉じ、リポジトリ直下の PowerShell で実行する。SDK、プラグイン、試験、DLL の配置までを行う。
 
 ```powershell
-git clone --recurse-submodules https://github.com/amentorimaru/castelia-unity.git
-cd castelia-unity
+git submodule update --init --recursive
 $editor = "C:/Program Files/Unity/Hub/Editor/6000.0.62f1/Editor"
 cmake "-DUNITY_EDITOR_DIR=$editor" -P build.cmake
+& "$editor/Unity.exe" -force-d3d12 -projectPath "$PWD/UnityProject"
 ```
 
-`$editor` は Unity.exe のあるディレクトリに合わせる。SDK は `external/castelia-geometry` のコミットに固定している。既に clone した場合は `git submodule update --init --recursive` で取得する。
+レンダーパイプラインが未設定で、次のアセットが 1 つもなければ、初回起動時に自動で作る。メニューの `Castelia > Set Up Demo` で作り直せる。
 
-[ビルドスクリプト](build.cmake) は SDK をインストールしてからプラグインをビルドし、D3D12 の描画試験に合格した DLL を `UnityProject/Assets/Plugins/x86_64` に配置する。
+- `Assets/Settings`：URP Asset と、`Castelia Surfaces` を追加した Renderer。Graphics と全 Quality に割り当て、色空間を Linear、Windows の API を D3D12 にする
+- `Assets/Samples/*/*.prefab` と `Assets/Samples/CasteliaDemo.unity`
+
+Unity がない環境では、描画部分だけをビルドして試験できる（SDK のビルドが済んでいる場合）。
+
+```powershell
+cmake -S NativePlugin -B build/surface -A x64 -DCASTELIA_UNITY_PLUGIN=OFF "-DCMAKE_PREFIX_PATH=$PWD/external/castelia-geometry/build/install-sdk"
+cmake --build build/surface --config Release
+ctest --test-dir build/surface -C Release --output-on-failure
+```
 
 ## 操作
 
-1. `& "$editor/Unity.exe" -force-d3d12 -projectPath "$PWD/UnityProject"` で起動する。
-2. 空の GameObject に `CasteliaPatch` を追加し、選択する。
-3. Scene View で 16 個の制御点をドラッグする。Inspector で塗りと `Wireframe` を切り替える。`Reset control points` で初期形状に戻す。
+`Castelia > Open Demo Scene` を開く。
 
-プレビューはローカル座標、固定の正射影、512 × 512、簡易照明で描画する。Scene View に表示するのは制御網と操作ハンドル。URP のカメラ、深度、影への統合は今後の作業。
+| 場所 | 操作 |
+|---|---|
+| Game View「つくる」 | 制御点をつかんでドラッグ（押した瞬間の形で止まる）、重みの変更、ひとつ戻す、初期形状に戻す、選んだ点の影響範囲の表示 |
+| Game View「技術を見る」 | 分割の設定（適応／固定、許容差）、三角形数と片ごとの分割数、円筒の内外の比較、計測値のコピー |
+| Game View 共通 | サンプルの選択、再生・停止、制御点・制御網・線画・立方体の表示。背景のドラッグで回転、ホイールで距離 |
+| Scene View | 形状を選択して制御点をドラッグ。共有点は両側のパッチに反映される |
+| Inspector | 点の選択（U・V）、位置と重みの数値編集、位置と重みの個別リセット、表示の切り替え、プレビュー |
+
+表示は通常、線画、塗り＋線画、分割数、法線、パッチ ID、影響範囲。制御網と線画は独立して重ねられる。分割数の色は Bézier 1 片あたりの格子数 nu × nv（1〜4,096）を表す。影響範囲の色は、選んだ点を動かしたときに面がついてくる割合（正規化した基底関数の値。共有点は寄与の合計）で、重みを変えたときの動きではない。
+
+Game View の直接編集は最初の 3 例が対象。Play 中の変更は Scene と Prefab に残らない。残したい形は Scene View で編集する。
+
+### 分割の設定と計測
+
+`CasteliaRendering.Lod` が SDK の `SurfaceFrameOptions` に対応し、Scene View、Game View、Inspector のプレビューすべてに効く。既定は適応（画面 1 px、法線 10°）。
+
+`CasteliaStatistics.SetTarget(shape, camera)` で 1 形状・1 カメラを毎秒約 6 回計測し、`Latest` で受け取る。GPU が集計した値だけを数フレーム後に読むため、描画は待たない。対象を指定しなければ、集計もコピーもしない。三角形数は対象の全片の 2 × nu × nv の和で、クリップと遮蔽の前の値。線画を重ねても増えない。
+
+| サンプル | 内容 | 更新 |
+|---|---|---|
+| [BezierPatch](UnityProject/Assets/Samples/BezierPatch/BezierPatchSample.cs) | 手で編集できる双三次 Bézier | C# |
+| [NurbsWeight](UnityProject/Assets/Samples/NurbsWeight/NurbsWeightSample.cs) | 制御点を動かさず、重みだけで変形する双二次 NURBS | C# |
+| [Cylinder](UnityProject/Assets/Samples/Cylinder/CylinderSample.cs) | 四分円の有理 Bézier 4 枚。中央の重み √2/2 で真円 | C# |
+| [CpuWave](UnityProject/Assets/Samples/CpuWave/CpuWaveSample.cs) | 滑らかにつながる 6 × 6 枚の波面 | C# |
+| [GpuWave](UnityProject/Assets/Samples/GpuWave/GpuWave.compute) | 16 × 16 枚の波面。制御点は GPU 上だけにある | Compute Shader |
+
+## コードの読み方
+
+```text
+Samples/*Sample.cs         形を作る：制御点と重みを書き、MarkChanged() を呼ぶ
+  → CasteliaShape          形状の共通部分。CasteliaPatch（4 × 4 が 1 枚）、CasteliaPatchNet（共有点を持つ複数枚）、
+                           CasteliaGpuPatches（GPU バッファ）
+  → CasteliaRendererFeature URP のカメラごとに、見える形状と行列をまとめて渡す
+  → plugin.cpp             入力を複製してトークンを返し、描画イベントで Unity のコマンドリストに記録する
+  → surface.cpp / .hlsl    NURBS の分解、接続表、LOD、間接描画
+  → measure.cpp / .hlsl    任意の計測（描画とは独立）
+```
+
+Game View の操作はデモ側の [CasteliaDemo](UnityProject/Assets/Samples/Common/CasteliaDemo.cs) と [CasteliaPointEditor](UnityProject/Assets/Samples/Common/CasteliaPointEditor.cs) にある。
+
+C# から形を作る最小の例：
+
+```csharp
+var patch = gameObject.AddComponent<CasteliaPatch>();
+patch.Points[5] += Vector3.up;   // 添字は 4 * u + v
+patch.MarkChanged();
+```
+
+自分のプロジェクトの Renderer で使う場合は、Renderer に `Castelia Surfaces` を追加する。
+
+## 仕様と制約
+
+- 1 GameObject に 1 形状、1 形状が 1 バッチ。上限は NURBS の分解後で 4,096 片。
+- 複数パッチの接続は継ぎ目（`CasteliaSeam`）で明示する。境界の制御点・重み・次数・ノット（多重度を含む）が一致しなければ描画せず、理由を Inspector に表示する。近接による自動溶接はしない。GPU 上の制御点は読み戻さないため、一致を検査しない。
+- `CasteliaGpuPatches.Buffer` は Compute Shader からだけ書く。ネイティブポインタを保持するため、`SetData` は使わない。サイズの変更やデバイスの再初期化の後は、空の新しいバッファが返る。
+- 対応する入力は、双三次の非有理 Bézier / B-Spline と、各軸 1〜2 次の有理 Bézier / NURBS。三次の有理曲面は SDK が未対応。
+- 描画は `AfterRenderingOpaques`（スカイボックスと深度コピーの前）。URP の中間テクスチャに、不透明物と同じ深度で描く。逆 Z と MSAA に対応し、使用中の色・深度形式は Inspector の `Camera target` に出る。
+- 分割は SDK の既定（画面誤差 1 px、法線 10°）。Transform と投影は画面誤差に反映する。法線の判定は SDK の仕様でローカル空間の角度なので、非一様スケールでは画面上の角度と異なる。
+- 近面をまたぐパッチは分割数が上限の 64 × 64 になる。
+- 照明はメインライト 1 灯の拡散反射と光沢、環境光。影、追加ライト、XR、Render Graph を無効にした Compatibility Mode には対応しない。
+- 描画イベントの後には必ず `CasteliaNative.Restore` のイベントを発行する。Unity 6000.0.62f1 はイベント後もルートシグネチャを設定済みとみなすことがあり、省くと Editor がクラッシュする。このイベントはコマンドリストをいったん提出するため、カメラごとに提出が 1 回増える（時間への影響は未計測）。
+- D3D12 以外の API や DLL がない場合は描画せず、理由を Console と Inspector に出す。
 
 ## 検証範囲
 
-- プロジェクトの対象は Unity 6。Unity Editor 上での動作は未検証。
-- Unity 2022.3.22f1 の PluginAPI と参照アセンブリを使って C++ と C# をコンパイルした。
-- [単体試験](NativePlugin/test.cpp) は Unity を経由せずに同じ描画処理を D3D12 で実行する。平面、制御点を変えた曲面、ワイヤーフレーム、初期形状への復帰を画像で照合する。読み戻しはこの試験でのみ行う。
+| 項目 | 方法 | 状態 |
+|---|---|---|
+| 曲面の描画、LOD、深度、継ぎ目、GPU 更新、資源の解放 | [surface_test](NativePlugin/test.cpp)：RTX 4070 Ti SUPER、D3D12 デバッグ層あり | 合格 |
+| プラグインの入出力とイベント | [plugin_test](NativePlugin/plugin_test.cpp)：Unity のインターフェースを模したホスト | 合格 |
+| Unity Editor 内の表示、Game View の操作、Scene View のハンドルと Undo/Redo、保存と再読込、計測値 | Windows 版 6000.0.62f1、URP 17.0.4。Editor へマウスイベントを送る自動試験 | 合格 |
+| Play の停止と形状選択の反復、Inspector のプレビュー | 同上。10 周、選択 60 回 | 合格 |
+| 実行中のデバイス再初期化、スタンドアロンビルド、表示倍率 100% 以外の画面 | | **未検証** |
 
 [MIT License](LICENSE)

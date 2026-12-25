@@ -4,36 +4,69 @@ project(CasteliaUnity LANGUAGES CXX)
 if(MSVC)
     add_compile_options(/utf-8 /W4)
 endif()
+# OFF builds only the renderer and surface_test, without the Unity Editor.
+option(CASTELIA_UNITY_PLUGIN "Build CasteliaUnity.dll and its test (needs UNITY_EDITOR_DIR)" ON)
 set(UNITY_EDITOR_DIR "" CACHE PATH "Unity Editor directory containing Unity.exe")
 set(api "${UNITY_EDITOR_DIR}/Data/PluginAPI")
-if(NOT EXISTS "${api}/IUnityGraphicsD3D12.h")
+if(CASTELIA_UNITY_PLUGIN AND NOT EXISTS "${api}/IUnityGraphicsD3D12.h")
     message(FATAL_ERROR "Set UNITY_EDITOR_DIR to the folder containing Unity.exe")
 endif()
 find_package(castelia 0.1.0 EXACT CONFIG REQUIRED)
 find_program(DXC dxc HINTS "C:/Program Files (x86)/Windows Kits/10/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64" REQUIRED)
 
-foreach(stage vs ps)
-    set(header "${CMAKE_CURRENT_BINARY_DIR}/preview_${stage}.h")
+foreach(stage vs ps rational_vs)
+    string(REGEX REPLACE "^rational_" "" profile "${stage}")
+    set(header "${CMAKE_CURRENT_BINARY_DIR}/surface_${stage}.h")
     add_custom_command(OUTPUT "${header}"
-        COMMAND "${DXC}" -nologo -WX -O3 -T ${stage}_6_0 -E ${stage}_main
-            -Vn preview_${stage} -Fh "${header}" -I "${castelia_HLSL_INCLUDE_DIR}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/preview.hlsl"
-        DEPENDS preview.hlsl "${castelia_SURFACE_HLSL}" VERBATIM)
+        COMMAND "${DXC}" -nologo -WX -O3 -T ${profile}_6_0 -E ${stage}_main
+            -Vn surface_${stage} -Fh "${header}" -I "${castelia_HLSL_INCLUDE_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/surface.hlsl"
+        DEPENDS surface.hlsl "${castelia_SURFACE_HLSL}" VERBATIM)
     list(APPEND shaders "${header}")
 endforeach()
 
-add_library(preview STATIC preview.cpp ${shaders})
-target_compile_features(preview PUBLIC cxx_std_23)
-target_include_directories(preview PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_compile_definitions(preview PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(preview PUBLIC castelia::renderer d3d12 dxgi)
-add_library(CasteliaUnity SHARED plugin.cpp)
-target_include_directories(CasteliaUnity PRIVATE "${api}")
-target_link_libraries(CasteliaUnity PRIVATE preview)
-install(TARGETS CasteliaUnity RUNTIME DESTINATION .)
+set(measure_header "${CMAKE_CURRENT_BINARY_DIR}/measure_cs.h")
+add_custom_command(OUTPUT "${measure_header}"
+    COMMAND "${DXC}" -nologo -WX -O3 -T cs_6_0 -E measure_main -Vn measure_cs -Fh "${measure_header}" -I "${castelia_HLSL_INCLUDE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/measure.hlsl"
+    DEPENDS measure.hlsl "${castelia_SURFACE_HLSL}" VERBATIM)
+
+add_library(surface STATIC surface.cpp measure.cpp ${shaders} "${measure_header}")
+target_compile_features(surface PUBLIC cxx_std_23)
+target_include_directories(surface PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(surface PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(surface PUBLIC castelia::renderer castelia::conversion d3d12 dxgi)
+if(CASTELIA_UNITY_PLUGIN)
+    add_library(CasteliaUnity SHARED plugin.cpp)
+    target_include_directories(CasteliaUnity PRIVATE "${api}")
+    target_link_libraries(CasteliaUnity PRIVATE surface)
+    # Recorded with measurements, so that results of different SDK versions are not mixed up.
+    execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../external/castelia-geometry"
+        OUTPUT_VARIABLE sdk_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    target_compile_definitions(CasteliaUnity PRIVATE "CASTELIA_SDK_COMMIT=\"${sdk_commit}\"")
+    install(TARGETS CasteliaUnity RUNTIME DESTINATION .)
+endif()
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(preview_test test.cpp)
-    target_link_libraries(preview_test PRIVATE preview)
-    add_test(NAME d3d12_preview COMMAND preview_test)
+    set(wave "${CMAKE_CURRENT_SOURCE_DIR}/../UnityProject/Assets/Samples/GpuWave/GpuWave.compute")
+    set(wave_header "${CMAKE_CURRENT_BINARY_DIR}/gpu_wave_cs.h")
+    add_custom_command(OUTPUT "${wave_header}"
+        COMMAND "${DXC}" -nologo -WX -O3 -T cs_6_0 -E Wave -Vn gpu_wave_cs -Fh "${wave_header}" "${wave}"
+        DEPENDS "${wave}" VERBATIM)
+    set(probe_header "${CMAKE_CURRENT_BINARY_DIR}/seam_probe_cs.h")
+    add_custom_command(OUTPUT "${probe_header}"
+        COMMAND "${DXC}" -nologo -WX -O3 -T cs_6_0 -E Probe -Vn seam_probe_cs -Fh "${probe_header}" -I "${castelia_HLSL_INCLUDE_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/seam_probe.hlsl"
+        DEPENDS seam_probe.hlsl "${castelia_SURFACE_HLSL}" VERBATIM)
+    add_executable(surface_test test.cpp test_host.hpp "${wave_header}" "${probe_header}")
+    target_include_directories(surface_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(surface_test PRIVATE surface)
+    add_test(NAME d3d12_surface COMMAND surface_test)
+    if(CASTELIA_UNITY_PLUGIN)
+        # Runs plugin.cpp against a stand-in for Unity's plugin interfaces.
+        add_executable(plugin_test plugin_test.cpp test_host.hpp)
+        target_include_directories(plugin_test PRIVATE "${api}")
+        target_link_libraries(plugin_test PRIVATE surface CasteliaUnity)
+        add_test(NAME plugin_host COMMAND plugin_test)
+    endif()
 endif()

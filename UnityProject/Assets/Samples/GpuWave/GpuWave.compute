@@ -1,0 +1,40 @@
+// Writes the control points of a wave directly in the layout of the SDK: 16 float4 per bicubic Bezier patch.
+// Same B-spline to Bezier conversion as CpuWaveSample.cs.
+#pragma kernel Wave
+
+RWStructuredBuffer<float4> ControlPoints;
+uint PatchesU, PatchesV;
+float Amplitude, Phase;
+
+float Height(int2 k)
+{
+    const float2 p = 2.0 * (k - 1) / float2(PatchesU, PatchesV) - 1;
+    const float2 a = p - float2(0.45, 0.3), b = p + float2(0.5, 0.35);
+    return Amplitude * (cos(14 * length(a) - 3 * Phase) / (1 + 3 * length(a)) + cos(11 * length(b) - 2.3 * Phase) / (1 + 3 * length(b)));
+}
+
+float3 BezierWeights(uint k)
+{
+    if (k == 0) return float3(1, 4, 1) / 6;
+    return k == 1 ? float3(0, 2, 1) / 3 : float3(0, 1, 2) / 3;
+}
+
+[numthreads(8, 8, 1)]
+void Wave(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= PatchesU || id.y >= PatchesV) return;
+    for (uint u = 0; u < 4; ++u)
+    for (uint v = 0; v < 4; ++v)
+    {
+        // Points on a common edge get the same pool index and therefore the same value in both patches.
+        const uint2 pool = 3 * id.xy + uint2(u, v);
+        const uint2 first = pool / 3;
+        const float3 wu = BezierWeights(pool.x % 3), wv = BezierWeights(pool.y % 3);
+        float y = 0;
+        for (uint a = 0; a < 3; ++a)
+        for (uint b = 0; b < 3; ++b)
+            if (wu[a] * wv[b] > 0) y += wu[a] * wv[b] * Height(int2(first + uint2(a, b)));
+        const float2 xz = 2.0 * pool / (3.0 * float2(PatchesU, PatchesV)) - 1;
+        ControlPoints[16 * (PatchesV * id.x + id.y) + 4 * u + v] = float4(xz.x, y, xz.y, 1);
+    }
+}
