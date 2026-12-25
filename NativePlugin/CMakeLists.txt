@@ -73,11 +73,6 @@ if(BUILD_TESTING)
     add_executable(surface_test test.cpp test_host.hpp "${wave_header}" "${probe_header}")
     target_include_directories(surface_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(surface_test PRIVATE surface)
-    # Versions that report straight axes request one segment along them.
-    file(STRINGS "${castelia_SURFACE_HLSL}" linear_axes REGEX "CASTELIA_LOD_LINEAR_U")
-    if(linear_axes)
-        target_compile_definitions(surface_test PRIVATE CASTELIA_LINEAR_AXES)
-    endif()
     add_test(NAME d3d12_surface COMMAND surface_test)
     # The inputs of the shading, compared with an independent evaluation in double precision. Also takes the GPU times.
     foreach(stage ps pixel_ps rational_pixel_ps)

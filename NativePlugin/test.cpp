@@ -657,14 +657,10 @@ void run(Gpu& gpu) {
         expect(gpu.renderer.take_measurements(gpu.serial).empty(), "Nothing is measured without a request");
     }
 
-    // The conditions that the SDK team measured (unity-lod-result.md): 1280 x 720, 60 degrees, looking along -z.
+    // The conditions that the SDK team measured with 5c43f51 (unity-lod-result.md): 1280 x 720, 60 degrees, looking along -z.
     {
         const Shape s = cylinder();
-#ifdef CASTELIA_LINEAR_AXES
         const std::tuple<float, uint32_t, uint32_t> cases[] = {{2.f, 128, 0}, {0.88f, 320, 18}, {0.4f, 384, 17}, {0.f, 512, 17}};
-#else
-        const std::tuple<float, uint32_t, uint32_t> cases[] = {{2.f, 128, 0}, {0.88f, 20480, 2}, {0.4f, 24576, 1}, {0.f, 32768, 1}};
-#endif
         auto seen = [&](const Shape& shape, float z, int fixed) {
             const float focal = std::sqrt(3.f), zn = 0.05f, zf = 100;
             View v = scene;

@@ -1,6 +1,6 @@
 # castelia-unity
 
-[Castelia Geometry 7a38e7a](https://github.com/amentorimaru/castelia-geometry/tree/7a38e7a) の曲面を Unity の Scene View と Game View に描く技術デモ。制御点をつかむ、重みを変える、カメラを寄せる、再生する、という操作と、曲面・分割の変化の関係を見せる。
+[Castelia Geometry 5c43f51](https://github.com/amentorimaru/castelia-geometry/tree/5c43f51bbcab5675f5b18d5eec93dc0ba55d8187) の曲面を Unity の Scene View と Game View に描く技術デモ。制御点をつかむ、重みを変える、カメラを寄せる、再生する、という操作と、曲面・分割の変化の関係を見せる。
 
 制御データは CPU（C#）または GPU（Compute Shader）で作る。分割数の決定、共有辺の調整、曲面評価、間接描画は GPU が行い、描画のための読み戻しはしない。
 
@@ -107,7 +107,7 @@ patch.MarkChanged();
 - 対応する入力は、双三次の非有理 Bézier / B-Spline と、各軸 1〜2 次の有理 Bézier / NURBS。三次の有理曲面は SDK が未対応。
 - 描画は `AfterRenderingOpaques`（スカイボックスと深度コピーの前）。URP の中間テクスチャに、不透明物と同じ深度で描く。逆 Z と MSAA に対応し、使用中の色・深度形式は Inspector の `Camera target` に出る。
 - 分割は SDK の既定（画面誤差 1 px、法線 10°）。Transform と投影は画面誤差に反映する。法線の判定は SDK の仕様でローカル空間の角度なので、非一様スケールでは画面上の角度と異なる。
-- 近面をまたぐパッチは分割数が上限の 64 × 64 になる。直線方向を 1 分割に保つ SDK の改善版（5c43f51）は、公開リポジトリに反映され次第取り込む。
+- 制御網がカメラの近面にかかる片は、各方向の分割数が上限の 64 になる。ただし SDK が直線と判定した方向（円筒の押し出し方向など）の要求は 1 のままで、64 × 1 になる。形を編集して直線でなくなった方向や、継ぎ目で隣の片に合わせる方向は増える。固定分割は指定どおり。
 - 照明はメインライト 1 灯の拡散反射と光沢、環境光。影、追加ライト、XR、Render Graph を無効にした Compatibility Mode には対応しない。
 - 描画イベントの後には必ず `CasteliaNative.Restore` のイベントを発行する。Unity 6000.0.62f1 はイベント後もルートシグネチャを設定済みとみなすことがあり、省くと Editor がクラッシュする。このイベントはコマンドリストをいったん提出するため、カメラごとに提出が 1 回増える（時間への影響は未計測）。
 - D3D12 以外の API や DLL がない場合は描画せず、理由を Console と Inspector に出す。
