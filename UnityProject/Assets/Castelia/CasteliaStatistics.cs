@@ -32,12 +32,23 @@ namespace Castelia
         public float pixels, normalDegrees, depth;
     }
 
-    /// <summary>Statistics of one shape in one camera and one frame, with the conditions they were taken under.</summary>
+    /// <summary>
+    /// Statistics of one shape in one camera and one frame, with the conditions they were taken under. Everything is
+    /// copied when the frame is handed to the renderer: later changes of the shape or the camera do not alter a result.
+    /// </summary>
     public sealed class CasteliaMeasurement
     {
+        const int MaxListedPoints = 64;
+
+        /// <summary>Only to tell what was measured. May have changed or gone since.</summary>
         public CasteliaShape Shape { get; internal set; }
-        public Camera Camera { get; internal set; }
+        public string ShapeName { get; internal set; }
+        public string CameraName { get; internal set; }
+        /// <summary>Counts the requests of this session. The larger one is the newer frame.</summary>
+        public int Request { get; internal set; }
         public int Frame { get; internal set; }
+        public CasteliaDisplay Display { get; internal set; }
+        public bool Wireframe { get; internal set; }
         public CasteliaLod Lod { get; internal set; }
         public int Width { get; internal set; }
         public int Height { get; internal set; }
@@ -68,6 +79,18 @@ namespace Castelia
         public bool HasErrors(in CasteliaPiece p) =>
             !Lod.IsFixed && (p.flags & (CasteliaPieceFlags.Near | CasteliaPieceFlags.RationalFailed)) == 0 && !float.IsInfinity(p.pixels) && !float.IsNaN(p.pixels);
 
+        Vector3[] points;
+        float[] weights;
+        string pointsOmitted;
+
+        /// <summary>Keeps the control points of this frame. Large shapes are left out, with the reason.</summary>
+        internal void Capture(CasteliaShape shape)
+        {
+            if (!(shape.EditablePoints is { } source)) pointsOmitted = "The control points exist only on the GPU";
+            else if (source.Length > MaxListedPoints) pointsOmitted = $"{source.Length} control points, more than {MaxListedPoints}";
+            else (points, weights) = ((Vector3[])source.Clone(), (float[])shape.EditableWeights?.Clone());
+        }
+
         /// <summary>Everything needed to repeat the measurement elsewhere. Matrices are row by row, for column vectors.</summary>
         public string ToJson()
         {
@@ -85,9 +108,12 @@ namespace Castelia
             Field("sdk", Text(CasteliaNative.SdkCommit));
             Field("unity", Text(Application.unityVersion));
             Field("device", Text(SystemInfo.graphicsDeviceName));
-            Field("shape", Text(Shape ? Shape.name : ""));
-            Field("camera", Text(Camera ? Camera.name : ""));
+            Field("shape", Text(ShapeName));
+            Field("camera", Text(CameraName));
+            Field("request", Request.ToString());
             Field("frame", Frame.ToString());
+            Field("display", Text(Display.ToString()));
+            Field("wireframe", Wireframe ? "true" : "false");
             Field("width", Width.ToString());
             Field("height", Height.ToString());
             Field("near", Number(NearPlane));
@@ -99,12 +125,13 @@ namespace Castelia
             Field("criterion", Text(Lod.Criterion.ToString()));
             Field("normalDegrees", Number(Lod.NormalDegrees));
             Field("depthTolerance", Number(Lod.Depth));
-            if (Shape && Shape.EditablePoints is { Length: <= 64 } points)
+            if (points == null) Field("pointsOmitted", Text(pointsOmitted ?? ""));
+            else
             {
                 var values = new float[3 * points.Length];
                 for (int i = 0; i < values.Length; ++i) values[i] = points[i / 3][i % 3];
                 Field("points", Numbers(values));
-                if (Shape.EditableWeights is { } weights) Field("weights", Numbers(weights));
+                if (weights != null) Field("weights", Numbers(weights));
             }
             Field("patches", Patches.ToString());
             Field("triangles", Triangles.ToString());
@@ -134,6 +161,7 @@ namespace Castelia
         static CasteliaShape shape;
         static Camera camera;
         static CasteliaMeasurement latest;
+        static CasteliaLod lod;
         static int lastId, generation;
         static float requested = float.NegativeInfinity;
 
@@ -143,13 +171,18 @@ namespace Castelia
             if (!newShape || !newCamera) (newShape, newCamera) = (null, null);
             if (ReferenceEquals(shape, newShape) && ReferenceEquals(camera, newCamera)) return;
             (shape, camera) = (newShape, newCamera);
-            Forget();
+            Invalidate();
         }
 
         /// <summary>The newest result, or null while there is none for the current target, device and settings.</summary>
-        public static CasteliaMeasurement Latest => latest != null && latest.Shape && latest.Lod.Equals(CasteliaRendering.Lod) ? latest : null;
+        public static CasteliaMeasurement Latest =>
+            latest != null && latest.Shape && latest.Lod.Equals(CasteliaRendering.Lod) && generation == CasteliaNative.Generation ? latest : null;
 
-        static void Forget()
+        /// <summary>
+        /// Drops the result and all requests under way; they are ignored if they still arrive. Call it once the camera has
+        /// jumped or the shape was exchanged. Not meant for ordinary motion, where a result may lag a few frames.
+        /// </summary>
+        public static void Invalidate()
         {
             pending.Clear();
             latest = null;
@@ -160,23 +193,23 @@ namespace Castelia
         internal static void Update(Camera drawn, ref CasteliaNative.View view, List<(CasteliaShape shape, Matrix4x4 world)> visible)
         {
             if (!shape || drawn != camera) return;
-            if (generation != CasteliaNative.Generation)
+            if (generation != CasteliaNative.Generation || !lod.Equals(view.lod))
             {
-                generation = CasteliaNative.Generation;
-                Forget();
+                (generation, lod) = (CasteliaNative.Generation, view.lod);
+                Invalidate();
             }
             while (CasteliaNative.TakeMeasurement(out var m))
             {
-                if (!pending.Remove(m.id, out var result)) continue;  // of an earlier target
+                if (!pending.Remove(m.id, out var result)) continue;  // invalidated meanwhile
                 result.Patches = m.patches;
                 result.Triangles = m.triangles;
                 (result.RaisedU, result.RaisedV) = (m.raisedU, m.raisedV);
                 (result.Near, result.Capped, result.RationalFailed) = (m.nearby, m.capped, m.failed);
                 result.Pieces = new ArraySegment<CasteliaPiece>(m.pieces, 0, m.listed);
-                if (latest == null || latest.Frame < result.Frame) latest = result;
+                if (latest == null || latest.Request < result.Request) latest = result;
             }
             float now = Time.realtimeSinceStartup;
-            if (now - requested < Interval && (latest == null || Latest != null)) return;
+            if (now - requested < Interval) return;
             if (pending.Count >= 3)
             {
                 if (now - requested > Timeout) pending.Clear();  // events that Unity never executed
@@ -185,10 +218,12 @@ namespace Castelia
             requested = now;
             var next = new CasteliaMeasurement
             {
-                Shape = shape, Camera = camera, Frame = Time.frameCount, Lod = view.lod,
+                Shape = shape, ShapeName = shape.name, CameraName = camera.name, Request = ++lastId, Frame = Time.frameCount,
+                Display = CasteliaRendering.Display, Wireframe = CasteliaRendering.ShowWireframe, Lod = view.lod,
                 Width = (int)view.width, Height = (int)view.height, NearPlane = view.nearPlane,
                 World = shape.transform.localToWorldMatrix, View = view.view, Projection = view.projection
             };
+            next.Capture(shape);
             if (!visible.Exists(v => v.shape == shape))
             {
                 pending.Clear();
@@ -196,7 +231,7 @@ namespace Castelia
                 return;
             }
             view.measuredShape = shape.Handle;
-            view.measurement = ++lastId;
+            view.measurement = lastId;
             pending.Add(lastId, next);
         }
     }

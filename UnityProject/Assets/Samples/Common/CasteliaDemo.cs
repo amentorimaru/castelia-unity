@@ -22,7 +22,7 @@ namespace Castelia.Samples
         int current, page;
         bool showPoints = true, showInfluence, showOccluder, measure = true, showPieces;
         float yaw = InitialYaw, pitch = InitialPitch, distance = 5, targetDistance = 5;
-        float? fixedView;  // z of a comparison view
+        float? fixedView, appliedView;  // z of a comparison view: chosen, and seen by the camera
         int orbit;         // IMGUI control that turns the camera, or 0
         int fixedU = 8, fixedV = 8;
         Vector2 scroll;
@@ -32,6 +32,8 @@ namespace Castelia.Samples
         GUIStyle text, heading, background;
 
         CasteliaSample Sample => samples[current];
+        // The one answer to what is drawn, for the renderer, the buttons and the legend.
+        CasteliaDisplay Shown => showInfluence && Sample.Editable ? CasteliaDisplay.Influence : display;
 
         public void Define(CasteliaSample[] samples, Transform occluder)
         {
@@ -90,15 +92,20 @@ namespace Castelia.Samples
                 float aside = PanelWidth / Screen.height * Mathf.Tan(0.5f * view.fieldOfView * Mathf.Deg2Rad) * distance;
                 transform.position = center.position - distance * transform.forward - aside * transform.right;
             }
+            if (fixedView != appliedView)
+            {
+                // Results from before the jump must not pass for results of the new view.
+                appliedView = fixedView;
+                CasteliaStatistics.Invalidate();
+            }
             // An ordinary URP cube passes through the surface: both hide each other through the common depth buffer.
             if (occluder)
             {
                 occluder.gameObject.SetActive(showOccluder && fixedView == null);
                 occluder.position = center.position + 1.3f * Mathf.Sin(0.8f * Time.time) * new Vector3(0.5f, 0, 0.87f);
             }
-            bool influence = showInfluence && Sample.Editable;
-            Sample.Shape.Highlight = influence ? editor.Selected : -1;
-            CasteliaRendering.Display = influence ? CasteliaDisplay.Influence : display;
+            CasteliaRendering.Display = Shown;
+            Sample.Shape.Highlight = Shown == CasteliaDisplay.Influence ? editor.Selected : -1;
             CasteliaStatistics.SetTarget(measure && page == 1 ? Sample.Shape : null, view);
         }
 
@@ -171,6 +178,7 @@ namespace Castelia.Samples
             {
                 current = chosen;
                 fixedView = null;
+                measured = null;
                 editor.Attach(Sample);
             }
             page = GUILayout.Toolbar(page, pages, GUILayout.Height(28));
@@ -211,7 +219,7 @@ namespace Castelia.Samples
             GUI.enabled = Sample.Editable;
             showInfluence = GUILayout.Toggle(showInfluence, "選んだ点の影響範囲を色で見る");
             GUI.enabled = true;
-            if (showInfluence && Sample.Editable) CasteliaLegend.Draw(CasteliaDisplay.Influence);
+            if (Shown == CasteliaDisplay.Influence) CasteliaLegend.Draw(Shown);
             Overlays();
         }
 
@@ -241,16 +249,9 @@ namespace Castelia.Samples
         {
             Summary();
             Playback();
-            int index = System.Array.IndexOf(displays, display);
             GUILayout.Label("表示（Scene View と Game View の両方）", heading);
-            int selected = GUILayout.SelectionGrid(index, System.Array.ConvertAll(displays, d => CasteliaLegend.DisplayNames[(int)d]), 3);
-            if (selected != index || showInfluence)
-            {
-                if (selected != index) showInfluence = false;
-                display = displays[selected];
-            }
-            if (showInfluence && Sample.Editable) GUILayout.Label("いまは影響範囲を表示中です。上で選ぶと切り替わります。", text);
-            else CasteliaLegend.Draw(display);
+            Displays();
+            CasteliaLegend.Draw(Shown);
             Overlays();
 
             GUILayout.Space(8);
@@ -267,10 +268,25 @@ namespace Castelia.Samples
                         editor.Restart();
                         Sample.PrepareComparison();
                         fixedView = z;
+                        CasteliaStatistics.Invalidate();  // the shape is another one from here on
+                        measured = null;
                     }
                 GUILayout.EndHorizontal();
             }
             Details();
+        }
+
+        // Any click counts, also on the display chosen last: it ends the display of the influence.
+        void Displays()
+        {
+            for (int i = 0; i < displays.Length; ++i)
+            {
+                if (i % 3 == 0) GUILayout.BeginHorizontal();
+                bool on = Shown == displays[i];
+                if (GUILayout.Toggle(on, CasteliaLegend.DisplayNames[(int)displays[i]], GUI.skin.button, GUILayout.Width(PanelWidth / 3 - 11)) != on)
+                    (display, showInfluence) = (displays[i], false);
+                if (i % 3 == 2 || i == displays.Length - 1) GUILayout.EndHorizontal();
+            }
         }
 
         void Subdivision()
@@ -329,7 +345,9 @@ namespace Castelia.Samples
         {
             measure = GUILayout.Toggle(measure, "この形状を Game カメラで計測する（毎秒 約 6 回）");
             if (!measure) return;
-            measured = Event.current.type == EventType.Layout ? CasteliaStatistics.Latest : measured;
+            // Between a click and the next frame the statistics still belong to what was there before.
+            if (Event.current.type == EventType.Layout)
+                measured = fixedView == appliedView && CasteliaStatistics.Latest is { } m && m.Shape == Sample.Shape ? m : null;
             GUILayout.Label(measured == null ? "計測中…\n" : measured.Patches == 0 ? "カメラの視野に対象がありません。\n" :
                 $"三角形 {measured.Triangles:N0}\n最大固定（64 × 64）の {measured.MaxTriangles:N0} に対して {measured.Reduction:0.0}% 減", heading);
         }
@@ -342,7 +360,7 @@ namespace Castelia.Samples
             GUILayout.Label("計測の詳細", heading);
             var points = Sample.Shape.EditablePoints;
             GUILayout.Label($"対象 Bézier {m.Patches} 片（分解後）、元の制御点 {(points != null ? points.Length + " 個" : "GPU 上のみ")}\n" +
-                            $"{m.Lod}、描画 {m.Width} × {m.Height}", text);
+                            $"{m.Lod}、描画 {m.Width} × {m.Height}、フレーム {m.Frame}", text);
             if (m.Patches == 0) return;
             GUILayout.Label("三角形はクリップと遮蔽の前の数で、線画を重ねても増えません。処理時間の比ではありません。", text);
             GUILayout.Label($"隣の片に合わせて増えた片: U {m.RaisedU}、V {m.RaisedV}\n" +
