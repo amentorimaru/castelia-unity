@@ -1,5 +1,11 @@
 /build/
 /.vs/
+/.vscode/settings.json
+/UnityProject/.vscode/settings.json
+/docs/planning/
+/NativePlugin/CMakeUserPresets.json
+/UnityProject/MemoryCaptures/
+/UnityProject/Recordings/
 UnityProject/[Ll]ibrary/
 UnityProject/[Tt]emp/
 UnityProject/[Ll]ogs/
